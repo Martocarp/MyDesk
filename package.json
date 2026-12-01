@@ -1,10 +1,13 @@
 {
   "name": "mydesk",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Aplicación de escritorio para gestionar comercios",
+  "main": "BACKEND/main.cjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "node BACKEND/launch.mjs --dev",
+    "build": "npm --prefix FRONTEND/MyDesk run build",
+    "start": "node BACKEND/launch.mjs",
+    "lint": "npm --prefix FRONTEND/MyDesk run lint"
   },
   "keywords": [],
   "author": "",

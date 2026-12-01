@@ -1,122 +1,108 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect, useState } from 'react'
+import AccessScreen from './AccessScreen.jsx'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+async function loadAccess() {
+  if (!window.mydesk) return { view: 'desktop-required' }
 
+  const { view } = await window.mydesk.getAccessState()
+  if (view !== 'home') return { view }
+  return { view, business: await window.mydesk.getBusiness() }
+}
+
+function Dashboard({ business }) {
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div className="workspace" data-theme={business.theme}>
+      <aside className="dock">
+        <span className="brand">MyDesk</span>
+        <nav aria-label="Navegación principal">
+          <span className="dock-item" aria-current="page">
+            <span className="home-icon" aria-hidden="true" />
+            Inicio
+          </span>
+        </nav>
+      </aside>
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
+      <main className="main-content">
+        <div className="home-layout">
+          <h1>Inicio</h1>
+          <section className="business-panel" aria-labelledby="business-heading">
+            <div>
+              <h2 id="business-heading">{business.name}</h2>
+              <p>{business.category}</p>
+            </div>
+            {business.logo && <img className="business-logo" src={business.logo} alt="" />}
+          </section>
         </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      </main>
+    </div>
   )
 }
 
-export default App
+export default function App() {
+  const [screen, setScreen] = useState({ view: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let current = true
+    loadAccess().then((next) => {
+      if (current) setScreen(next)
+    }).catch(() => {
+      if (current) setScreen({ view: 'error' })
+    })
+    return () => { current = false }
+  }, [attempt])
+
+  async function submit(input) {
+    const result = screen.view === 'setup'
+      ? await window.mydesk.configureBusiness(input)
+      : await window.mydesk.signIn(input)
+
+    if (result.ok) {
+      await loadAccess().then(setScreen).catch(() => setScreen({ view: 'error' }))
+    } else if (result.view) {
+      setScreen({ view: result.view, message: result.message })
+    }
+    return result
+  }
+
+  if (screen.view === 'home') return <Dashboard business={screen.business} />
+
+  if (screen.view === 'setup' || screen.view === 'login') {
+    return (
+      <AccessScreen
+        key={screen.view}
+        isSetup={screen.view === 'setup'}
+        initialMessage={screen.message}
+        onSubmit={submit}
+      />
+    )
+  }
+
+  function retry() {
+    setScreen({ view: 'loading' })
+    setAttempt((previous) => previous + 1)
+  }
+
+  return (
+    <main className="access-page">
+      <section className="access-card">
+        <span className="access-brand">MyDesk</span>
+        {screen.view === 'desktop-required' && (
+          <>
+            <h1>Abrí la aplicación de escritorio</h1>
+            <p>Desde la carpeta de MyDesk, ejecutá <code>npm run dev</code> en la terminal y usá la ventana de MyDesk que se abre.</p>
+          </>
+        )}
+        {screen.view === 'error' && (
+          <>
+            <h1>No se pudo abrir MyDesk</h1>
+            <p role="alert">Volvé a intentar. Si el problema continúa, cerrá y abrí la aplicación.</p>
+            <button className="primary-button" type="button" onClick={retry}>Volver a intentar</button>
+          </>
+        )}
+        {screen.view === 'loading' && <p role="status">Abriendo MyDesk…</p>}
+      </section>
+    </main>
+  )
+}

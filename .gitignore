@@ -1,2 +1,21 @@
 # Dependencias
 node_modules/
+
+# Salidas de compilación y empaquetado
+dist/
+dist-ssr/
+out/
+release/
+
+# Configuración local, registros y bases de datos
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.log
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*

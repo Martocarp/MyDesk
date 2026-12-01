@@ -1,0 +1,52 @@
+# Decisiones aprobadas para MyDesk V1
+
+Alcance confirmado por el usuario. El estado de implementación se registra en [PROGRESS.md](PROGRESS.md).
+
+## Producto y experiencia
+
+- Aplicación local y offline-first para una computadora Windows de un comercio pequeño o mediano. Stack aprobado en [ARCHITECTURE.md](ARCHITECTURE.md).
+- Inicio es el Dashboard. Los informes se consultan y exportan desde allí. V1 excluye una sección independiente de Reportes, fichas de clientes, PDF individuales de tickets y pagos parciales a proveedores.
+- Interfaz minimalista con dock lateral compacto, íconos pequeños con etiquetas y tipografía legible. El agente puede diseñar pantallas y el usuario revisa cada módulo.
+
+## Configuración inicial y acceso
+
+- Antes de entrar a Inicio, la primera ejecución solicita nombre, rubro, contraseña y confirmación. Permite elegir el color principal y cargar un logo opcional. La base blanca con azul Francia es la predeterminada. También se ofrecen rojo, verde y violeta. El color podrá modificarse después.
+- La configuración persiste en SQLite. En ejecuciones posteriores se pide únicamente la contraseña. Una vez autenticada, la interfaz muestra el comercio, el color elegido y, si fue cargado, su logo. MyDesk identifica al software.
+- V1 tiene un acceso local de administrador. El backend valida las credenciales por IPC y protege el acceso a los datos. SQLite guarda el hash y su sal. La contraseña protege el acceso dentro de MyDesk y la base de datos permanece sin cifrar.
+- La recuperación de acceso queda pendiente de decisión. V1 excluye servicios externos de autenticación, cuentas múltiples, contraseñas maestras y puertas traseras.
+
+## Inventario
+
+- Categorías desplegables con búsqueda global por nombre, SKU, código de barras y variantes, independientemente de las categorías abiertas.
+- Productos simples o con hasta dos atributos de variantes. Stock, precio y costo por variante. Cantidades enteras o fraccionadas según el producto, stock mínimo y un formulario único de edición.
+- Precio y margen editables en ambos sentidos. El margen se calcula sobre el precio de venta. Si cambia el costo de adquisición, se conserva el precio de venta y se recalcula el margen. El costo de existencias se calcula por promedio ponderado y los costos históricos de ventas se conservan.
+- Ajustes de stock o costo con motivo obligatorio y reposiciones manuales con cantidad, costo y motivo. Historial de movimientos. Se bloquean las ventas con stock insuficiente.
+
+## Ventas y deudores
+
+- Búsqueda y selección de productos, carrito independiente recuperable al reiniciar, edición de cantidades y eliminación de líneas. Descuento activable por checkbox, de porcentaje o importe fijo. Recargos opcionales y nota libre por venta.
+- Ticket corresponde a una venta cobrada. Deuda corresponde a mercadería entregada con saldo pendiente. Se admiten pagos mixtos en efectivo, transferencia y tarjeta. Cada pago puede asociar comprobantes PDF o imagen.
+- Historial de ventas en tarjetas desplegables y anulaciones con motivo obligatorio, conservando el registro histórico.
+- Cada deuda es independiente y lleva un nombre libre. Admite pagos completos o parciales, saldo actualizado e historial con adjuntos por pago. El cobro posterior se registra una sola vez y no vuelve a mover el stock.
+
+## Caja
+
+- Una caja abierta a la vez, con efectivo inicial, ingresos y egresos clasificados, cobros de ventas y deudas y pagos a proveedores. Distingue efectivo de otros medios.
+- Ventas cobradas y cobros posteriores requieren una caja abierta. Se admite registrar deudas sin cobro con caja cerrada.
+- Cierre con arqueo, historial de sesiones y observación obligatoria ante sobrantes o faltantes. Las diferencias se registran en el cierre sin crear movimientos compensatorios ficticios. Cada movimiento se registra una sola vez.
+
+## Compras y proveedores
+
+- Directorio de proveedores y pedidos en interfaz tipo planilla. Búsqueda de productos existentes, cantidades editables, controles `+` y `−`, eliminación de filas y botón Terminar.
+- Solicitud de cotización en PDF sin precios. Pedido editable antes de confirmar. Costos unitarios, subtotales automáticos, envío separado y distribuido proporcionalmente.
+- Confirmación y recepciones parciales. Solo las cantidades recibidas actualizan stock y costo promedio ponderado. Compras pagadas por completo o pendientes.
+
+## Dashboard
+
+- Mes corriente y rango de fechas personalizado. Gráficos, movimientos de Caja y exportación de informes a PDF.
+- Ventas devengadas, dinero efectivamente cobrado, ganancias brutas estimadas y deudas pendientes como indicadores diferenciados. Rankings de productos y categorías más vendidos y de productos más rentables, además de productos de baja rotación.
+- Alertas de stock mínimo y costos sin actualizar en siete días. Las alertas de inventario reflejan el estado actual con cualquier período seleccionado.
+
+## Continuidad de datos
+
+- Respaldos automáticos diarios y manuales con base de datos y adjuntos. La restauración se valida. Los datos se mantienen fuera del repositorio y se preservan al actualizar la aplicación.
