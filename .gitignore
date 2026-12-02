@@ -1,21 +1,80 @@
 # Dependencias
 node_modules/
+.npm/
+.vite/
 
 # Salidas de compilación y empaquetado
 dist/
 dist-ssr/
 out/
 release/
+coverage/
+*.tsbuildinfo
 
-# Configuración local, registros y bases de datos
+# Configuración local y credenciales
 .env
 .env.*
 !.env.example
 !.env.*.example
-*.log
+.envrc
+.npmrc
+.aws/
+.ssh/
+.secrets/
+secrets/
+credentials.json
+credentials.*.json
+service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Perfiles, datos comerciales, respaldos y comprobantes
+.mydesk/
+MyDesk Dev/
+userData/
+profiles/
+data/
+attachments/
+adjuntos/
+comprobantes/
+backups/
+respaldos/
+exports/
+backup-settings.json
 *.sqlite
 *.sqlite-*
+*.sqlite.*
 *.sqlite3
 *.sqlite3-*
+*.sqlite3.*
 *.db
 *.db-*
+*.db.*
+*.[pP][dD][fF]
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.ods
+*.zip
+*.7z
+*.tar
+*.gz
+
+# Registros, cachés y archivos locales de herramientas
+*.log
+logs/
+tmp/
+temp/
+.cache/
+.agents/
+.codex/
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store
