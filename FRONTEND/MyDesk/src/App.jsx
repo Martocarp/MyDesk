@@ -1,6 +1,13 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import AccessScreen from './AccessScreen.jsx'
+import RecoveryScreen from './RecoveryScreen.jsx'
+import Inventory from './Inventory.jsx'
+import Settings from './Settings.jsx'
+import Cash from './Cash.jsx'
+import Sales from './Sales.jsx'
 import './App.css'
+
+const Dashboard = lazy(() => import('./Dashboard.jsx'))
 
 async function loadAccess() {
   if (!window.mydesk) return { view: 'desktop-required' }
@@ -10,30 +17,58 @@ async function loadAccess() {
   return { view, business: await window.mydesk.getBusiness() }
 }
 
-function Dashboard({ business }) {
+function Workspace({ business, onUpdateBusiness, onSignOut }) {
+  const [page, setPage] = useState('home')
+
   return (
     <div className="workspace" data-theme={business.theme}>
       <aside className="dock">
         <span className="brand">MyDesk</span>
         <nav aria-label="Navegación principal">
-          <span className="dock-item" aria-current="page">
+          <button type="button" className="dock-item" aria-current={page === 'home' ? 'page' : undefined}
+            onClick={() => setPage('home')}>
             <span className="home-icon" aria-hidden="true" />
             Inicio
-          </span>
+          </button>
+          <button type="button" className="dock-item" aria-current={page === 'inventory' ? 'page' : undefined}
+            onClick={() => setPage('inventory')}>
+            <span className="inventory-icon" aria-hidden="true" />
+            Inventario
+          </button>
+          <button type="button" className="dock-item" aria-current={page === 'cash' ? 'page' : undefined}
+            onClick={() => setPage('cash')}>
+            <span className="settings-icon" aria-hidden="true">$</span>
+            Caja
+          </button>
+          <button type="button" className="dock-item" aria-current={page === 'sales' ? 'page' : undefined}
+            onClick={() => setPage('sales')}>
+            <span className="sales-icon" aria-hidden="true" />
+            Ventas
+          </button>
+          <button type="button" className="dock-item" aria-current={page === 'settings' ? 'page' : undefined}
+            onClick={() => setPage('settings')}>
+            <span className="settings-icon" aria-hidden="true">⚙</span>
+            <span className="dock-settings-label">Configuración</span>
+          </button>
         </nav>
       </aside>
 
       <main className="main-content">
-        <div className="home-layout">
-          <h1>Inicio</h1>
-          <section className="business-panel" aria-labelledby="business-heading">
-            <div>
-              <h2 id="business-heading">{business.name}</h2>
-              <p>{business.category}</p>
-            </div>
-            {business.logo && <img className="business-logo" src={business.logo} alt="" />}
-          </section>
-        </div>
+        <header className="workspace-business" aria-label="Comercio">
+          <div>
+            <strong id="business-heading">{business.name}</strong>
+            <small>{business.category}</small>
+          </div>
+          {business.logo && <img className="business-logo" src={business.logo} alt="" />}
+        </header>
+        {page === 'inventory' && <Inventory />}
+        {page === 'cash' && <Cash preferredPayment={business.preferredPayment} />}
+        {page === 'sales' && <Sales preferredPayment={business.preferredPayment} />}
+        {page === 'settings' && <Settings business={business} onUpdate={onUpdateBusiness} onSignOut={onSignOut}
+          onInventory={() => setPage('inventory')} />}
+        {page === 'home' && (
+          <Suspense fallback={<p role="status">Cargando Inicio…</p>}><Dashboard /></Suspense>
+        )}
       </main>
     </div>
   )
@@ -58,7 +93,9 @@ export default function App() {
       ? await window.mydesk.configureBusiness(input)
       : await window.mydesk.signIn(input)
 
-    if (result.ok) {
+    if (result.recoveryCode) {
+      setScreen({ view: 'recovery-code', code: result.recoveryCode, theme: input.theme })
+    } else if (result.ok) {
       await loadAccess().then(setScreen).catch(() => setScreen({ view: 'error' }))
     } else if (result.view) {
       setScreen({ view: result.view, message: result.message })
@@ -66,7 +103,29 @@ export default function App() {
     return result
   }
 
-  if (screen.view === 'home') return <Dashboard business={screen.business} />
+  async function signOut() {
+    await window.mydesk.signOut()
+    setScreen({ view: 'login' })
+  }
+
+  async function acknowledgeRecovery() {
+    const result = await window.mydesk.acknowledgeRecoveryCode()
+    if (result.ok) {
+      const notice = screen.afterReset ? 'Contraseña actualizada. Ingresá con tu nueva contraseña.' : undefined
+      setScreen({ view: 'loading' })
+      await loadAccess().then((next) => setScreen({ ...next, notice })).catch(() => setScreen({ view: 'error' }))
+    }
+    return result
+  }
+
+  async function returnToLogin() {
+    const result = await window.mydesk.cancelRecovery()
+    if (result.ok) setScreen({ view: 'login' })
+    return result
+  }
+
+  if (screen.view === 'home') return <Workspace business={screen.business} onSignOut={signOut}
+    onUpdateBusiness={(business) => setScreen((previous) => ({ ...previous, business }))} />
 
   if (screen.view === 'setup' || screen.view === 'login') {
     return (
@@ -74,8 +133,20 @@ export default function App() {
         key={screen.view}
         isSetup={screen.view === 'setup'}
         initialMessage={screen.message}
+        notice={screen.notice}
         onSubmit={submit}
+        onForgot={() => setScreen({ view: 'verify-recovery' })}
       />
+    )
+  }
+
+  if (['recovery-code', 'verify-recovery', 'reset-password', 'recovery-contact'].includes(screen.view)) {
+    return (
+      <RecoveryScreen key={screen.view} screen={screen} onContinue={acknowledgeRecovery}
+        onVerified={() => setScreen({ view: 'reset-password' })}
+        onReset={(code) => setScreen({ view: 'recovery-code', code, afterReset: true })}
+        onLogin={returnToLogin} onSupport={() => setScreen({ view: 'recovery-contact' })}
+        onBackToCode={() => setScreen({ view: 'verify-recovery' })} />
     )
   }
 

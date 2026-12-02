@@ -17,7 +17,7 @@ async function configurationFrom(formData) {
   return { input: { name, category, password, confirmation, theme, logo: logoBytes } }
 }
 
-export default function AccessScreen({ isSetup, initialMessage, onSubmit }) {
+export default function AccessScreen({ isSetup, initialMessage, notice, onSubmit, onForgot }) {
   const [theme, setTheme] = useState('blue')
   const [error, setError] = useState(initialMessage)
   const [busy, setBusy] = useState(false)
@@ -57,6 +57,7 @@ export default function AccessScreen({ isSetup, initialMessage, onSubmit }) {
           <p>{isSetup ? 'Completá los datos del comercio y creá tu contraseña de acceso.' : 'Ingresá la contraseña del comercio para continuar.'}</p>
         </header>
 
+        {notice && <p className="access-notice" role="status">{notice}</p>}
         <form onSubmit={handleSubmit} aria-busy={busy} noValidate>
           <fieldset className="access-fields" disabled={busy}>
             {isSetup && (
@@ -90,6 +91,9 @@ export default function AccessScreen({ isSetup, initialMessage, onSubmit }) {
                 </label>
               )}
             </div>
+            {!isSetup && (
+              <button type="button" className="access-link access-forgot" onClick={onForgot}>¿Olvidaste tu contraseña?</button>
+            )}
 
             {isSetup && (
               <>

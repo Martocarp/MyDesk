@@ -13,7 +13,8 @@ Alcance confirmado por el usuario. El estado de implementación se registra en [
 - Antes de entrar a Inicio, la primera ejecución solicita nombre, rubro, contraseña y confirmación. Permite elegir el color principal y cargar un logo opcional. La base blanca con azul Francia es la predeterminada. También se ofrecen rojo, verde y violeta. El color podrá modificarse después.
 - La configuración persiste en SQLite. En ejecuciones posteriores se pide únicamente la contraseña. Una vez autenticada, la interfaz muestra el comercio, el color elegido y, si fue cargado, su logo. MyDesk identifica al software.
 - V1 tiene un acceso local de administrador. El backend valida las credenciales por IPC y protege el acceso a los datos. SQLite guarda el hash y su sal. La contraseña protege el acceso dentro de MyDesk y la base de datos permanece sin cifrar.
-- La recuperación de acceso queda pendiente de decisión. V1 excluye servicios externos de autenticación, cuentas múltiples, contraseñas maestras y puertas traseras.
+- El acceso se recupera offline con un código alfanumérico de ocho caracteres, sensible a mayúsculas y de un solo uso. SQLite guarda su hash scrypt y su sal. El restablecimiento reemplaza la contraseña y el código en una sola escritura, con un límite persistente de intentos.
+- Un comercio existente recibe el código al confirmar su contraseña. Al restaurar un respaldo se invalida el código de esa copia y se emite otro después del siguiente ingreso. El correo al desarrollador permite solicitar asistencia. V1 excluye servicios externos de autenticación, cuentas múltiples, contraseñas maestras y puertas traseras.
 
 ## Inventario
 

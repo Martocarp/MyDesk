@@ -1,0 +1,34 @@
+.commercial-layout { width: min(100%, 1040px); margin-inline: auto; }
+.commercial-layout h1 { margin: 0 0 18px; font-size: 28px; }
+.commercial-layout h2 { margin: 0 0 12px; font-size: 18px; }
+.commercial-panel {
+  padding: clamp(14px, 3vw, 22px);
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+.commercial-panel p { margin: 8px 0; }
+.commercial-muted { color: var(--muted); font-size: 14px; }
+.commercial-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr)); gap: 12px; }
+.commercial-form { display: grid; gap: 12px; }
+.commercial-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.commercial-number { font-variant-numeric: tabular-nums; }
+.commercial-totals { margin: 14px 0; }
+.commercial-totals dt { color: var(--muted); font-size: 13px; }
+.commercial-totals dd { margin: 5px 0 0; font-size: 19px; font-weight: 650; }
+.commercial-list { margin: 0; padding: 0; list-style: none; }
+.commercial-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.commercial-list > li:last-child { border-bottom: 0; }
+.commercial-tabs { margin: 0 0 16px; }
+.commercial-line, .cart-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+.commercial-line p { margin: 3px 0 0; }
+.cart-line { grid-template-columns: minmax(0, 1fr) minmax(100px, 150px) auto; }
+.cart-adjustment { padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.cart-adjustment .commercial-grid { margin-top: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sale-detail summary { display: grid; grid-template-columns: 8px minmax(0, 1fr) repeat(3, auto); gap: 12px; align-items: center; cursor: pointer; overflow-wrap: anywhere; }
+.sale-detail summary::before { content: '›'; color: var(--accent); }
+.sale-detail[open] summary::before { transform: rotate(90deg); }
+.sale-detail summary span { color: var(--muted); font-size: 13px; }
+.sale-detail[open] summary { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.sale-cancel { margin-top: 16px; }

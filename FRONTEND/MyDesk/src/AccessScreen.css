@@ -141,6 +141,45 @@
   margin-top: 24px;
 }
 
+.access-link {
+  width: fit-content;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.access-link:disabled { opacity: 0.65; cursor: default; }
+.access-forgot { margin-top: -12px; }
+.access-support-link { margin-top: 18px; }
+.access-recovery-actions { align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+
+.access-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.access-code code { color: var(--accent); font-size: clamp(20px, 4vw, 25px); font-weight: 750; letter-spacing: 0.08em; }
+.access-guidance { padding-inline-start: 20px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.access-guidance li + li { margin-top: 6px; }
+.access-confirm { display: flex; align-items: start; gap: 8px; font-size: 14px; line-height: 1.5; }
+.access-confirm input { margin: 4px 0 0; accent-color: var(--accent); }
+.access-card .access-notice { color: #176444; margin-bottom: 12px; }
+.access-card .access-email { color: var(--accent); font-weight: 650; overflow-wrap: anywhere; }
+
 .primary-button {
   min-height: 44px;
   padding: 10px 18px;

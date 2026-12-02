@@ -1,6 +1,9 @@
 const { mkdirSync } = require('node:fs')
 const { dirname } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
+const inventoryMigration = require('./inventory-migration.cjs')
+const cashMigration = require('./cash-migration.cjs')
+const salesMigration = require('./sales-migration.cjs')
 
 const migrations = [
   `CREATE TABLE business (
@@ -12,20 +15,84 @@ const migrations = [
     password_salt BLOB NOT NULL CHECK (length(password_salt) = 16),
     password_hash BLOB NOT NULL CHECK (length(password_hash) = 64)
   ) STRICT`,
+  `CREATE TABLE inventory_categories (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+    name_key TEXT NOT NULL UNIQUE
+  ) STRICT;
+
+  CREATE TABLE inventory_products (
+    id INTEGER PRIMARY KEY,
+    category_id INTEGER NOT NULL REFERENCES inventory_categories(id),
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+    description TEXT NOT NULL CHECK (length(description) <= 1000),
+    sku TEXT NOT NULL CHECK (length(sku) BETWEEN 1 AND 64),
+    sku_key TEXT NOT NULL UNIQUE,
+    barcode TEXT UNIQUE CHECK (length(barcode) BETWEEN 1 AND 64),
+    cost_cents INTEGER NOT NULL CHECK (cost_cents BETWEEN 0 AND 999999999999),
+    price_cents INTEGER NOT NULL CHECK (price_cents BETWEEN 0 AND 999999999999),
+    stock_units INTEGER NOT NULL CHECK (stock_units BETWEEN 0 AND 9999999999999),
+    minimum_units INTEGER NOT NULL CHECK (minimum_units BETWEEN 0 AND 9999999999999),
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0)
+  ) STRICT;
+  CREATE INDEX inventory_products_category ON inventory_products(category_id);
+
+  CREATE TABLE inventory_corrections (
+    id INTEGER PRIMARY KEY,
+    product_id INTEGER NOT NULL REFERENCES inventory_products(id),
+    previous_cost_cents INTEGER NOT NULL,
+    cost_cents INTEGER NOT NULL,
+    previous_stock_units INTEGER NOT NULL,
+    stock_units INTEGER NOT NULL,
+    reason TEXT NOT NULL CHECK (length(reason) BETWEEN 1 AND 250),
+    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (previous_cost_cents <> cost_cents OR previous_stock_units <> stock_units)
+  ) STRICT`,
+  inventoryMigration,
+  cashMigration,
+  salesMigration,
+  `ALTER TABLE inventory_movements ADD COLUMN operation_key TEXT;
+  CREATE UNIQUE INDEX inventory_movement_operation ON inventory_movements(operation_key) WHERE operation_key IS NOT NULL`,
+  `ALTER TABLE business ADD COLUMN preferred_payment TEXT NOT NULL DEFAULT 'cash'
+    CHECK (preferred_payment IN ('cash', 'transfer', 'card'))`,
+  `ALTER TABLE business ADD COLUMN recovery_salt BLOB CHECK (length(recovery_salt) = 16);
+  ALTER TABLE business ADD COLUMN recovery_hash BLOB CHECK (
+    (recovery_hash IS NULL AND recovery_salt IS NULL) OR
+    (recovery_hash IS NOT NULL AND length(recovery_hash) = 64 AND recovery_salt IS NOT NULL)
+  );
+  ALTER TABLE business ADD COLUMN recovery_pending INTEGER NOT NULL DEFAULT 1 CHECK (recovery_pending IN (0, 1));
+  ALTER TABLE business ADD COLUMN recovery_failures INTEGER NOT NULL DEFAULT 0 CHECK (recovery_failures BETWEEN 0 AND 4);
+  ALTER TABLE business ADD COLUMN recovery_retry_after INTEGER NOT NULL DEFAULT 0 CHECK (recovery_retry_after >= 0)`,
 ]
 
-function openDatabase(filename) {
+function transaction(database, action, writable = true) {
+  database.exec(writable ? 'BEGIN IMMEDIATE' : 'BEGIN')
+  try {
+    const result = action()
+    database.exec('COMMIT')
+    return result
+  } catch (error) {
+    if (database.isTransaction) database.exec('ROLLBACK')
+    throw error
+  }
+}
+
+function openDatabase(filename, targetVersion = migrations.length) {
+  if (!Number.isInteger(targetVersion) || targetVersion < 1 || targetVersion > migrations.length) {
+    throw new Error('Versión de SQLite de MyDesk no compatible.')
+  }
   mkdirSync(dirname(filename), { recursive: true })
-  const database = new DatabaseSync(filename, { timeout: 3000 })
+  const database = new DatabaseSync(filename, { timeout: 3000, enableForeignKeyConstraints: true })
 
   try {
+    database.exec('PRAGMA trusted_schema = OFF')
     database.exec('BEGIN IMMEDIATE')
     const { user_version: version } = database.prepare('PRAGMA user_version').get()
-    if (version > migrations.length) {
+    if (version > targetVersion) {
       throw new Error('La base de datos requiere una versión más reciente de MyDesk.')
     }
 
-    for (let index = version; index < migrations.length; index += 1) {
+    for (let index = version; index < targetVersion; index += 1) {
       database.exec(migrations[index])
       database.exec(`PRAGMA user_version = ${index + 1}`)
     }
@@ -37,4 +104,4 @@ function openDatabase(filename) {
   }
 }
 
-module.exports = { openDatabase }
+module.exports = { openDatabase, transaction, schemaVersion: migrations.length }

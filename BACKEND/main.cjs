@@ -4,6 +4,12 @@ const { pathToFileURL } = require('node:url')
 const { app, BrowserWindow, dialog, ipcMain, net, protocol, session } = require('electron')
 const { openDatabase } = require('./database.cjs')
 const { registerAccessIpc } = require('./access.cjs')
+const { registerInventoryIpc } = require('./inventory-ipc.cjs')
+const { registerCashIpc } = require('./cash-ipc.cjs')
+const { registerSalesIpc } = require('./sales-ipc.cjs')
+const { registerDashboardIpc } = require('./dashboard-ipc.cjs')
+const { registerBackupsIpc } = require('./backups-ipc.cjs')
+const { applyRestore } = require('./backups.cjs')
 
 const appUrl = 'mydesk://app/'
 const frontendDist = path.join(__dirname, '..', 'FRONTEND', 'MyDesk', 'dist')
@@ -30,8 +36,19 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'mydesk', privileges: { standard: true, secure: true } },
 ])
 
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+  return
+}
+
 let mainWindow
 let exiting = false
+
+app.on('second-instance', () => {
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.focus()
+})
 
 function getRendererUrl() {
   if (app.isPackaged || !process.env.MYDESK_DEV_URL) return appUrl
@@ -131,9 +148,26 @@ app.whenReady().then(async () => {
     }
   }
 
-  const database = openDatabase(path.join(app.getPath('userData'), 'mydesk.sqlite'))
+  const profile = app.getPath('userData')
+  const filename = path.join(profile, 'mydesk.sqlite')
+  try {
+    applyRestore(filename)
+  } catch (error) {
+    console.error('No se pudo restaurar el respaldo de MyDesk.', error)
+    dialog.showErrorBox('MyDesk', 'No se pudo aplicar el respaldo. MyDesk abrirá con los datos anteriores.')
+  }
+  const database = openDatabase(filename)
   app.once('will-quit', () => database.close())
-  const revokeAccess = registerAccessIpc(database, assertTrustedSender)
+  const { assertAuthenticated, revokeAccess } = registerAccessIpc(database, assertTrustedSender)
+  function assertAccess(event) {
+    assertTrustedSender(event)
+    assertAuthenticated()
+  }
+  registerInventoryIpc(database, assertAccess)
+  registerCashIpc(database, assertAccess)
+  registerSalesIpc(database, assertAccess)
+  registerDashboardIpc(database, assertAccess)
+  registerBackupsIpc(database, assertAccess, profile, path.join(__dirname, '..'))
 
   ipcMain.handle('app:get-info', (event) => {
     assertTrustedSender(event)

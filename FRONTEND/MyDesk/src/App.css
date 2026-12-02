@@ -9,7 +9,7 @@
   flex-direction: column;
   align-items: center;
   gap: 30px;
-  padding: 25px 10px;
+  padding: 25px 4px;
   background: #fff;
   border-right: 1px solid var(--line);
 }
@@ -20,19 +20,32 @@
   font-weight: 750;
 }
 
+.dock nav {
+  display: grid;
+  width: 100%;
+  gap: 6px;
+}
+
 .dock-item {
   display: grid;
   justify-items: center;
   align-content: center;
   gap: 7px;
-  min-width: 61px;
+  min-width: 0;
   min-height: 59px;
   padding: 8px 4px;
+  border: 0;
   border-radius: 11px;
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--muted);
+  background: transparent;
   font-size: 12px;
   font-weight: 650;
+  cursor: pointer;
+}
+
+.dock-item[aria-current], .dock-item:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .home-icon {
@@ -57,6 +70,42 @@
   content: '';
 }
 
+.inventory-icon {
+  width: 15px;
+  height: 13px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+
+.inventory-icon::before {
+  display: block;
+  margin-top: 3px;
+  border-top: 1.5px solid currentColor;
+  content: '';
+}
+
+.sales-icon {
+  width: 12px;
+  height: 15px;
+  border: 1.5px solid currentColor;
+  border-radius: 1px 1px 3px 3px;
+}
+
+.sales-icon::before {
+  display: block;
+  height: 5px;
+  margin: 3px 2px 0;
+  border-block: 1px solid currentColor;
+  content: '';
+}
+
+.settings-icon {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.dock-settings-label { font-size: 10px; }
+
 .main-content {
   padding: clamp(24px, 4vw, 48px);
 }
@@ -72,34 +121,33 @@
   line-height: 1.2;
 }
 
-.business-panel {
+.workspace-business {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #fff;
+  width: min(100%, 1040px);
+  gap: 12px;
+  margin: 0 auto 20px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
 
-.business-panel h2 {
-  margin: 0;
-  font-size: 18px;
+.workspace-business strong {
+  display: block;
+  font-size: 15px;
   overflow-wrap: anywhere;
 }
 
-.business-panel > div {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
-.business-panel p {
-  margin: 6px 0 0;
+.workspace-business small {
+  display: block;
+  margin-top: 3px;
   color: var(--muted);
-  font-size: 14px;
   overflow-wrap: anywhere;
+}
+
+.workspace-business .business-logo {
+  width: 74px;
+  height: 36px;
 }
 
 .business-logo {
@@ -110,6 +158,7 @@
 
 @media (max-width: 760px) {
   .workspace { grid-template-columns: 68px minmax(0, 1fr); }
-  .dock-item { min-width: 49px; }
+  .dock-item { min-width: 0; padding-inline: 2px; font-size: 11px; }
+  .dock-settings-label { font-size: 9px; }
   .main-content { padding: 22px; }
 }

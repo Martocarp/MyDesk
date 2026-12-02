@@ -4,8 +4,8 @@
 
 | Ubicación | Responsabilidad |
 | --- | --- |
-| `FRONTEND/` | Proyecto React y Vite en `FRONTEND/MyDesk/`. Pantallas, componentes, formularios, estilos y temas en JavaScript y JSX. Zustand para estado compartido y Recharts para gráficos. |
-| `BACKEND/` | Lanzador local (`launch.mjs`), proceso principal (`main.cjs`), preload (`preload.cjs`), migraciones SQLite (`database.cjs`) y acceso local (`access.cjs`). |
+| `FRONTEND/` | Proyecto React y Vite en `FRONTEND/MyDesk/`. Pantallas, formularios, estilos y temas en JavaScript y JSX. El Dashboard usa Recharts. |
+| `BACKEND/` | Lanzador, proceso principal, preload, registro de IPC, acceso, repositorios y servicios de Inventario, Ventas, Caja y Dashboard. `database.cjs` aplica las migraciones en orden. |
 | Raíz | Git, configuración general y dependencias compartidas cuando sean necesarias. Electron ya está declarado aquí. |
 | `docs/` | Instrucciones operativas, alcance aprobado, roadmap y progreso. |
 
@@ -16,14 +16,15 @@
 - En una copia nueva, instalá dependencias con `npm ci` y `npm --prefix FRONTEND/MyDesk ci`.
 - `npm run dev` abre Electron con Vite en `127.0.0.1:5173` desde la raíz o `FRONTEND/MyDesk/`. Al cerrar la ventana se detiene Vite.
 - `npm run build` compila el frontend. `npm start` abre ese build desde el protocolo local `mydesk://app/` sin servidor Vite.
+- `npm test` ejecuta pruebas de backend con bases en memoria y perfiles temporales.
 
 ## Flujo de una operación
 
 `React → API de preload → IPC → servicio → repositorio → SQLite`
 
-El proceso principal valida la entrada y aplica las reglas comerciales. El servicio coordina las escrituras relacionadas dentro de una transacción. El resultado vuelve a React por IPC. Zustand mantiene el estado de la interfaz. SQLite conserva el estado de negocio persistente.
+El proceso principal valida la entrada y aplica las reglas comerciales. El servicio coordina las escrituras relacionadas dentro de una transacción. React mantiene el estado de cada pantalla y recibe los resultados por IPC. SQLite conserva el estado comercial y el borrador del carrito.
 
-Los handlers IPC admiten el frame principal de la ventana de MyDesk en la URL esperada. El backend conserva la sesión en memoria y requiere autenticación para leer el perfil del comercio.
+Los handlers IPC admiten el frame principal de la ventana de MyDesk en la URL esperada. El backend conserva la sesión en memoria y exige autenticación para acceder a los módulos, cambiar el perfil o exportar datos.
 
 ## Seguridad e integridad
 
@@ -33,6 +34,6 @@ Los handlers IPC admiten el frame principal de la ventana de MyDesk en la URL es
 
 ## Persistencia y distribución
 
-- La base `mydesk.sqlite` se guarda bajo `app.getPath('userData')`, fuera del repositorio y de los archivos del instalador. Desarrollo usa el perfil `MyDesk Dev`. La migración inicial crea la configuración del comercio.
-- Los respaldos diarios y manuales incluyen base y adjuntos. Validar la restauración antes de sustituir datos activos y verificar la continuidad de datos al actualizar.
+- La base `mydesk.sqlite` se guarda bajo `app.getPath('userData')`. Desarrollo usa el perfil `MyDesk Dev` y `--user-data-dir` permite crear perfiles descartables. Los logos y comprobantes se guardan como BLOB en SQLite.
+- El respaldo manual usa una instantánea de SQLite. La copia diaria se hace al abrir MyDesk o durante su uso, en la carpeta externa elegida. La restauración valida una copia temporal, actualiza su esquema si corresponde y guarda una copia de recuperación antes de reemplazar la base. Se aplica en el próximo inicio.
 - El empaquetado futuro combina el build de Vite y el backend de Electron en un instalador de Windows. La aplicación distribuida debe arrancar sin servidor de desarrollo y funcionar offline. La herramienta de empaquetado se define en la fase de distribución.
