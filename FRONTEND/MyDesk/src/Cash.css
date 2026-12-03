@@ -1,5 +1,19 @@
 .cash-layout, .main-content:has(.cash-layout) .workspace-business { width: min(100%, 1220px); }
 .cash-layout { container-type: inline-size; }
+.cash-capital-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.cash-capital-option:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.cash-capital-option input { accent-color: var(--accent); }
+.cash-capital-option small { display: block; color: var(--muted); margin-top: 4px; }
+.cash-capital-total { display: grid; gap: 4px; margin-top: 16px; padding: 12px; border-radius: 10px; background: var(--accent-soft); }
+.cash-capital-total strong { color: var(--accent); font-size: 25px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cash-page-heading, .cash-section-heading {
   display: flex;
   flex-wrap: wrap;

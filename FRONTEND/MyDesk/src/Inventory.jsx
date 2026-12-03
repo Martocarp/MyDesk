@@ -33,11 +33,10 @@ function ProductTable({ products, onEdit, onDelete, onStatus, onMovement }) {
         {products.map(product => (
           <tr key={product.id}>
             <th scope="row">
-              <strong>{product.displayName}</strong>
+              <strong>{product.displayName}{product.brand && <> - <span className="product-brand">{product.brand}</span></>}</strong>
               {product.presentation && <small>{product.presentation}</small>}
               <small>Código {product.sku}</small>
               {product.barcode && <small>Código de barras {product.barcode}</small>}
-              {product.brand && <small>{product.brand}</small>}
               {product.description && <small>{product.description}</small>}
               {!product.active && <span className="inventory-inactive">Inactivo</span>}
             </th>

@@ -1,5 +1,6 @@
 const { writeFile } = require('node:fs/promises')
-const { BrowserWindow, dialog, ipcMain } = require('electron')
+const { extname } = require('node:path')
+const { BrowserWindow, dialog, ipcMain, shell } = require('electron')
 const { createCashRepository } = require('./cash-repository.cjs')
 const { createInventoryRepository } = require('./inventory-repository.cjs')
 const { createSalesRepository } = require('./sales-repository.cjs')
@@ -13,6 +14,10 @@ function registerSalesIpc(database, assertAccess) {
     'sales:save-cart': sales.saveCart,
     'sales:checkout': sales.checkout,
     'sales:list': sales.listSales,
+    'sales:history': sales.history,
+    'sales:detail': sales.getSale,
+    'sales:add-documents': sales.addDocuments,
+    'sales:preview-document': sales.getDocument,
     'sales:pay-debt': sales.payDebt,
     'sales:cancel': sales.cancelSale,
   }
@@ -22,17 +27,27 @@ function registerSalesIpc(database, assertAccess) {
       return action(input)
     })
   }
-  ipcMain.handle('sales:save-attachment', async (event, id) => {
+  async function saveFile(event, id, lookup, openPdf = false) {
     assertAccess(event)
-    const result = sales.getAttachment(id)
+    const result = lookup(id)
     if (!result.ok) return result
+    if (openPdf && !result.data.name.endsWith('.pdf')) return { ok: false, message: 'Este documento no es un PDF.' }
     const owner = BrowserWindow.fromWebContents(event.sender)
     const { canceled, filePath } = await dialog.showSaveDialog(owner, { defaultPath: result.data.name })
     if (canceled || !filePath) return { ok: true, canceled: true }
     assertAccess(event)
+    if (openPdf && extname(filePath).toLowerCase() !== '.pdf') return { ok: false, message: 'Guardá la copia con extensión .pdf para abrirla.' }
     await writeFile(filePath, result.data.bytes, { flag: 'wx' })
+    if (openPdf) {
+      assertAccess(event)
+      if (await shell.openPath(filePath)) return { ok: false, message: 'Se guardó el PDF, pero Windows no pudo abrirlo.' }
+    }
     return { ok: true }
-  })
+  }
+  ipcMain.handle('sales:save-attachment', (event, id) => saveFile(event, id, sales.getAttachment))
+  ipcMain.handle('sales:save-document', (event, id) => saveFile(event, id, sales.getDocument))
+  ipcMain.handle('sales:open-document-pdf', (event, id) => saveFile(event, id, sales.getDocument, true))
+  ipcMain.handle('sales:open-payment-pdf', (event, id) => saveFile(event, id, sales.getAttachment, true))
 }
 
 module.exports = { registerSalesIpc }

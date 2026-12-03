@@ -4,268 +4,214 @@ import SalePayments from './SalePayments.jsx'
 import { decimalInput, money, quantity } from './commercial.js'
 import './Commercial.css'
 
-const number = (value) => Number(String(value).replace(',', '.'))
-const normalize = (value) => value?.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
-const variantName = (item) => [item.valueOne, item.valueTwo].filter(Boolean).join(' · ')
-const itemName = (item) => [item.name, variantName(item)].filter(Boolean).join(' · ')
+const normalize = value => value?.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
+const units = value => Math.round(Number(String(value).replace(',', '.')) * 1000)
+const withLines = draft => ({ ...draft, lines: draft.lines ?? [] })
 
-function totalsOf(draft, byId) {
-  const subtotal = draft.lines.reduce((sum, line) => {
-    const item = byId.get(line.itemId)
-    const units = Math.round(number(line.quantity) * 1000)
-    if (!item?.active || !Number.isSafeInteger(units)) return sum
-    return sum + Number((BigInt(units) * BigInt(item.price) + 500n) / 1000n)
-  }, 0)
-  function adjustment(type) {
-    const rate = number(draft[type] ?? '')
-    if (!Number.isFinite(rate)) return 0
-    if (draft[type + 'Mode'] === 'percent') return Math.round(rate * subtotal / 100)
-    if (draft[type + 'Mode'] === 'fixed') return Math.round(rate * 100)
-    return 0
-  }
-  const discount = adjustment('discount')
-  return { subtotal, discount, total: subtotal - discount }
+function ProductName({ item }) {
+  const variant = [item.valueOne, item.valueTwo].filter(Boolean).join(' · ')
+  return <>{item.name}{variant && ` · ${variant}`}{item.brand && <> - <span className="product-brand">{item.brand}</span></>}</>
 }
 
-function Adjustment({ type, label, draft, update }) {
-  const mode = draft[type + 'Mode'] ?? 'none'
-  return (
-    <div className="cart-adjustment">
-      <label className="inventory-check">
-        <input type="checkbox" checked={mode !== 'none'}
-          onChange={event => update({ [type + 'Mode']: event.target.checked ? 'percent' : 'none', [type]: draft[type] ?? '0' })} />
-        Aplicar {label}
-      </label>
-      {mode !== 'none' && (
-        <div className="commercial-grid">
-          <label className="inventory-field">
-            Tipo de {label}
-            <select value={mode} onChange={event => update({ [type + 'Mode']: event.target.value })}>
-              <option value="percent">Porcentaje</option><option value="fixed">Importe fijo</option>
-            </select>
-          </label>
-          <label className="inventory-field">
-            {mode === 'percent' ? 'Porcentaje' : 'Importe (ARS)'}
-            <input inputMode="decimal" value={draft[type] ?? '0'} maxLength={13}
-              onChange={event => update({ [type]: event.target.value })} required />
-          </label>
-        </div>
-      )}
-    </div>
-  )
+function Discount({ draft, onChange, onSave }) {
+  const mode = draft.discountMode ?? 'none'
+  return <fieldset className="ticket-discount">
+    <legend>Descuento</legend>
+    <label className="inventory-field">Tipo
+      <select value={mode} onChange={event => onSave({ discountMode: event.target.value, discount: draft.discount ?? '0' })}>
+        <option value="none">Sin descuento</option><option value="percent">Porcentaje</option><option value="fixed">Importe fijo</option>
+      </select>
+    </label>
+    {mode !== 'none' && <label className="inventory-field">{mode === 'percent' ? 'Porcentaje' : 'Importe (ARS)'}
+      <input inputMode="decimal" maxLength={13} value={draft.discount ?? '0'}
+        onChange={event => onChange({ discount: event.target.value })} onBlur={() => onSave({})} />
+    </label>}
+  </fieldset>
 }
 
-function CartView({ saved, byId, busy, onSave, onPay, onBrowse }) {
-  const [draft, setDraft] = useState(() => ({ ...saved, lines: saved.lines ?? [] }))
-  const totals = totalsOf(draft, byId)
-  const hasUnavailableItems = draft.lines.some(line => !byId.get(line.itemId)?.active)
-  function update(changes) {
-    const next = { ...draft, ...changes }
-    setDraft(next)
-    onSave(next, undefined, true)
-  }
-  function persist(next, checkout = false) {
-    if (checkout && hasUnavailableItems) return
-    onSave(next, checkout ? onPay : undefined).then(result => {
-      if (result) setDraft({ ...result.draft, lines: result.draft.lines ?? [] })
-    })
-  }
-
-  return (
-    <section className="commercial-panel">
-      <h2>Carrito</h2>
-      {draft.lines.length === 0 && <p>Agregá productos del catálogo para empezar una venta.</p>}
-      <form className="commercial-form" onSubmit={event => {
-        event.preventDefault()
-        persist(draft, event.nativeEvent.submitter?.value === 'checkout')
-      }}>
-        {draft.lines.length > 0 && (
-          <>
-            <ul className="commercial-list">
-              {draft.lines.map(line => {
-                const item = byId.get(line.itemId)
-                return (
-                  <li key={line.itemId} className="cart-line">
-                    <div><strong>{item ? itemName(item) : 'Producto no disponible'}</strong>
-                      <p className="commercial-muted">{item?.active ? `SKU ${item.sku} · ${money(item.price)}`
-                        : 'El producto fue eliminado o está inactivo. Quitalo del carrito para continuar.'}</p>
-                    </div>
-                    <label className="inventory-field">Cantidad
-                      <input inputMode="decimal" value={line.quantity} maxLength={14} required disabled={!item?.active}
-                        onChange={event => update({ lines: draft.lines.map(row =>
-                          row.itemId === line.itemId ? { ...row, quantity: event.target.value } : row) })} />
-                    </label>
-                    <button type="button" className="inventory-quiet" disabled={busy}
-                      onClick={() => persist({ ...draft, lines: draft.lines.filter(row => row.itemId !== line.itemId),
-                        ...(draft.lines.length === 1 ? { discountMode: 'none' } : {}) })}>Quitar</button>
-                  </li>
-                )
-              })}
-            </ul>
-            <div className="commercial-grid">
-              <Adjustment type="discount" label="descuento" draft={draft} update={update} />
-            </div>
-            <label className="inventory-field">Nota (opcional)
-              <textarea rows={2} maxLength={1000} value={draft.note ?? ''} onChange={event => update({ note: event.target.value })} />
-            </label>
-            <dl className="commercial-grid commercial-totals">
-              <div><dt>Subtotal</dt><dd>{money(totals.subtotal)}</dd></div>
-              <div><dt>Descuento</dt><dd>{money(totals.discount)}</dd></div>
-              <div><dt>Total base</dt><dd>{totals.discount > totals.subtotal ? 'Revisá el descuento' : money(totals.total)}</dd></div>
-            </dl>
-          </>
-        )}
-        <div className="commercial-actions">
-          <button type="button" className="inventory-secondary" onClick={onBrowse}>Volver al catálogo</button>
-          {draft.lines.length > 0 && (
-            <>
-              <button type="submit" value="save" className="inventory-secondary" disabled={busy}>Guardar carrito</button>
-              <button type="submit" value="checkout" className="primary-button" disabled={busy || hasUnavailableItems}>Continuar a confirmar</button>
-            </>
-          )}
-        </div>
-      </form>
-    </section>
-  )
-}
-
-export default function Sales({ preferredPayment, onSaleConfirmed }) {
+export default function Sales({ preferredPayment, onSaleConfirmed, businessName }) {
   const [snapshot, setSnapshot] = useState(null)
-  const currentDraft = useRef(null)
-  const pendingSaves = useRef(Promise.resolve())
-  const [page, setPage] = useState('catalog')
+  const [draft, setDraft] = useState(() => withLines({}))
   const [query, setQuery] = useState('')
-  const [payment, setPayment] = useState(null)
-  const [historyVersion, setHistoryVersion] = useState(0)
+  const [page, setPage] = useState('sale')
+  const [checkout, setCheckout] = useState(null)
+  const [debt, setDebt] = useState(null)
+  const [version, setVersion] = useState(0)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const revision = useRef(null)
+  const summary = useRef(null)
+  const pendingSaves = useRef(Promise.resolve())
 
   useEffect(() => {
     let current = true
     window.mydesk.getRegister().then(data => {
-      if (current) {
-        currentDraft.current = data.draft
-        setSnapshot(data)
-      }
-    }).catch(() => {
-      if (current) setError('No se pudieron cargar las ventas.')
-    })
+      if (!current) return
+      revision.current = data.draft.revision
+      setDraft(withLines(data.draft))
+      setSnapshot(data)
+    }).catch(() => { if (current) setError('No se pudieron cargar las ventas.') })
     return () => { current = false }
   }, [attempt])
 
-  const term = normalize(query.trim())
-  const catalog = snapshot?.catalog ?? []
-  const byId = new Map([...catalog, ...(snapshot?.totals?.lines ?? [])].map(item => [item.id, item]))
-  const filtered = catalog.filter(item => !term || [item.name, item.sku, item.barcode, item.valueOne, item.valueTwo]
-    .some(value => normalize(value)?.includes(term)))
+  useEffect(() => {
+    if (checkout) summary.current?.scrollIntoView({ block: 'start' })
+  }, [checkout])
 
-  function saveCart(draft, next, silent = false) {
-    if (!silent && busy) return Promise.resolve(null)
-    if (!silent) {
-      setBusy(true)
-      setError('')
-      setNotice('')
-    }
+  const catalog = snapshot?.catalog ?? []
+  const byId = new Map(catalog.map(item => [item.id, item]))
+  const priced = new Map((snapshot?.totals?.lines ?? []).map(item => [item.id, item]))
+  const term = normalize(query.trim())
+  const filtered = catalog.filter(item => !term || [item.name, item.brand, item.sku, item.barcode, item.valueOne, item.valueTwo]
+    .some(value => normalize(value)?.includes(term)))
+  const blocked = draft.lines.some(line => !byId.has(line.itemId))
+
+  function persist(next) {
+    setError('')
     const request = pendingSaves.current.then(async () => {
       try {
-        const current = currentDraft.current
-        const updated = typeof draft === 'function' ? draft(current) : draft
-        const result = await window.mydesk.saveCart({ ...updated, revision: current.revision })
-        if (!result.ok) {
-          if (!silent) setError(result.message)
-          return null
-        }
-        currentDraft.current = result.data.draft
+        const result = await window.mydesk.saveCart({ ...next, revision: revision.current })
+        if (!result.ok) { setError(result.message); return null }
+        setError('')
+        revision.current = result.data.draft.revision
         setSnapshot(previous => ({ ...previous, ...result.data }))
-        if (next) next(result.data)
-        else if (!silent) setNotice('Carrito guardado.')
         return result.data
       } catch {
-        if (!silent) setError('No se pudo guardar el carrito.')
+        setError('No se pudo guardar el carrito.')
         return null
-      } finally {
-        if (!silent) setBusy(false)
       }
     })
     pendingSaves.current = request
     return request
   }
 
-  function add(item) {
-    saveCart(draft => {
-      const lines = draft.lines ?? []
-      const found = lines.some(line => line.itemId === item.id)
-      const step = item.fractional && item.stock < 1000 ? item.stock / 1000 : 1
-      const next = found ? lines.map(line => line.itemId === item.id
-        ? { ...line, quantity: decimalInput(Math.round((number(line.quantity) + step) * 1000) / 1000) } : line)
-        : [...lines, { itemId: item.id, quantity: decimalInput(step) }]
-      return { ...draft, lines: next }
-    })
+  function edit(changes, save = false) {
+    const next = { ...draft, ...changes }
+    setDraft(next)
+    if (save) persist(next)
+  }
+
+  function setQuantity(id, value, save) {
+    edit({ lines: draft.lines.map(line => line.itemId === id ? { ...line, quantity: value } : line) }, save)
+  }
+
+  function stepQuantity(item, delta) {
+    const existing = draft.lines.find(line => line.itemId === item.id)
+    const step = item.fractional && item.stock < 1000 ? item.stock : 1000
+    const current = units(existing?.quantity ?? '0')
+    const next = decimalInput(Math.max(step, (Number.isFinite(current) ? current : 0) + delta * step) / 1000)
+    if (existing) setQuantity(item.id, next, true)
+    else edit({ lines: [...draft.lines, { itemId: item.id, quantity: next }] }, true)
+  }
+
+  async function prepareCheckout() {
+    if (busy || blocked || !snapshot.cashInitialized || !draft.lines.length) return
+    setBusy(true)
+    const result = await persist(draft)
+    if (result?.totals) setCheckout({ revision: result.draft.revision, total: result.totals.total })
+    setBusy(false)
   }
 
   async function go(target) {
+    if (checkout || busy || debt) return
     await pendingSaves.current
     setError('')
     setNotice('')
     setPage(target)
   }
 
-  function confirmed(result) {
-    setPayment(null)
-    if (result.sale) {
-      onSaleConfirmed(result.sale.id)
-    } else {
-      setHistoryVersion(previous => previous + 1)
-      setNotice(`Cobro registrado. Saldo ${money(result.balance)}.`)
-    }
-  }
-
   return (
-    <div className="commercial-layout">
-      <h1>Ventas y deudores</h1>
+    <div className="commercial-layout ticket-layout">
+      <h1>Ventas</h1>
       {notice && <p role="status" className="inventory-notice">{notice}</p>}
       {error && <p role="alert" className="inventory-error">{error}</p>}
-      {!snapshot && (error
-        ? <button type="button" className="inventory-secondary" onClick={() => { setError(''); setAttempt(attempt + 1) }}>Volver a intentar</button>
-        : <p role="status">Cargando ventas…</p>)}
-      {snapshot && (
-        <>
-          <nav className="commercial-actions commercial-tabs" aria-label="Vistas de ventas">
-            {[['catalog', 'Catálogo'], ['cart', `Carrito (${snapshot.draft.lines?.length ?? 0})`],
-              ['debts', 'Deudores']].map(([id, label]) => (
-              <button key={id} type="button" className={page === id ? 'primary-button' : 'inventory-secondary'}
-                aria-current={page === id ? 'page' : undefined} disabled={busy} onClick={() => go(id)}>{label}</button>
-            ))}
-          </nav>
+      {!snapshot && (error ? <button type="button" className="inventory-secondary" onClick={() => {
+        setError(''); setAttempt(previous => previous + 1)
+      }}>Volver a intentar</button> : <p role="status">Cargando ventas…</p>)}
+      {snapshot && <>
+        <nav className="commercial-actions commercial-tabs" aria-label="Vistas de ventas">
+          {[['sale', 'Nueva venta'], ['debts', 'Deudores']].map(([id, label]) => <button key={id} type="button"
+            aria-current={page === id ? 'page' : undefined} disabled={busy || Boolean(checkout)}
+            className={page === id ? 'primary-button' : 'inventory-secondary'} onClick={() => go(id)}>{label}</button>)}
+        </nav>
+        {page === 'sale' && <>
           {snapshot.warning && <p role="alert" className="inventory-error">{snapshot.warning}</p>}
-          {page === 'catalog' && (
-            <section className="commercial-panel">
-              <h2>Productos disponibles</h2>
+          <div className="ticket-grid">
+            <section className="commercial-panel ticket-items">
               <label className="inventory-field">Buscar producto
-                <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nombre, SKU o código de barras" />
+                <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nombre, marca o código" />
               </label>
-              {filtered.length === 0 && <p>{catalog.length ? 'No encontramos productos para esta búsqueda.' : 'Todavía no hay productos activos en Inventario.'}</p>}
-              <ul className="commercial-list">
-                {filtered.map(item => (
-                  <li key={item.id} className="commercial-line">
-                    <div><strong>{itemName(item)}</strong><p className="commercial-muted">SKU {item.sku} · Stock {quantity(item.stock)}</p></div>
-                    <strong>{money(item.price)}</strong>
-                    <button type="button" className="inventory-secondary" disabled={busy || item.stock === 0} onClick={() => add(item)}>Agregar</button>
+              <ul className="commercial-list ticket-catalog" aria-label="Productos disponibles">
+                {filtered.map(item => <li key={item.id} className="commercial-line">
+                  <div><strong><ProductName item={item} /></strong><small>Stock {quantity(item.stock)}</small></div>
+                  <strong className="transaction-amount">{money(item.price)}</strong>
+                  <button type="button" className="inventory-secondary" disabled={Boolean(checkout) || busy || !item.stock}
+                    onClick={() => stepQuantity(item, 1)}>Agregar</button>
+                </li>)}
+              </ul>
+              {!filtered.length && <p className="commercial-muted">No hay productos para mostrar.</p>}
+              <h2>Carrito ({draft.lines.length})</h2>
+              {!draft.lines.length && <p className="commercial-muted">Agregá productos para comenzar.</p>}
+              <ul className="commercial-list ticket-cart">
+                {draft.lines.map(line => {
+                  const item = byId.get(line.itemId)
+                  const subtotal = priced.get(line.itemId)?.subtotal
+                  return <li key={line.itemId} className="ticket-cart-row">
+                    <div><strong>{item ? <ProductName item={item} /> : 'Producto no disponible'}</strong>
+                      {item ? <small>{money(item.price)} por unidad</small> : <small>Quitalo del carrito para continuar.</small>}</div>
+                    <div className="ticket-quantity">
+                      <button type="button" className="inventory-quiet" aria-label="Disminuir cantidad" disabled={!item || Boolean(checkout) || busy}
+                        onClick={() => stepQuantity(item, -1)}>−</button>
+                      <input aria-label={item ? `Cantidad de ${item.name}` : 'Cantidad'} inputMode="decimal" maxLength={14}
+                        value={line.quantity} disabled={!item || Boolean(checkout) || busy}
+                        onChange={event => {
+                          const value = event.target.value
+                          setQuantity(line.itemId, value, /^\d{1,10}(?:[,.]\d{1,3})?$/.test(value) && units(value) > 0)
+                        }} onBlur={() => persist(draft)} />
+                      <button type="button" className="inventory-quiet" aria-label="Aumentar cantidad" disabled={!item || Boolean(checkout) || busy}
+                        onClick={() => stepQuantity(item, 1)}>+</button>
+                    </div>
+                    <strong className="transaction-amount">{subtotal === undefined ? '—' : money(subtotal)}</strong>
+                    <button type="button" className="inventory-quiet inventory-remove" disabled={Boolean(checkout) || busy} onClick={() => edit({
+                      lines: draft.lines.filter(row => row.itemId !== line.itemId),
+                      ...(draft.lines.length === 1 ? { discountMode: 'none' } : {}),
+                    }, true)}>Quitar</button>
                   </li>
-                ))}
+                })}
               </ul>
             </section>
-          )}
-          {page === 'cart' && <CartView saved={snapshot.draft} byId={byId} onSave={saveCart} busy={busy} onBrowse={() => go('catalog')}
-            onPay={result => setPayment({ checkout: { revision: result.draft.revision, total: result.totals.total } })} />}
-          {page === 'debts' && <SaleHistory key={historyVersion} debtOnly
-            cashOpen={snapshot.cashOpen} onPayment={debt => setPayment({ debt })} />}
-          {payment && <SalePayments {...payment} cashOpen={snapshot.cashOpen} preferredPayment={preferredPayment}
-            onSubmit={confirmed} onClose={() => setPayment(null)} />}
-        </>
-      )}
+            <aside ref={summary} className={`commercial-panel ticket-summary${checkout ? ' ticket-summary--checkout' : ''}`}>
+              <h2>Resumen de venta</h2>
+              <dl className="ticket-summary-values">
+                <div><dt>Subtotal</dt><dd>{money(snapshot.totals?.subtotal ?? 0)}</dd></div>
+                <div><dt>Descuento</dt><dd>{money(snapshot.totals?.discount ?? 0)}</dd></div>
+                <div><dt>Importe base</dt><dd className="sale-accent">{money(snapshot.totals?.total ?? 0)}</dd></div>
+              </dl>
+              {checkout ? <SalePayments checkout={checkout} cashOpen={snapshot.cashOpen} preferredPayment={preferredPayment} inline
+                onClose={() => setCheckout(null)} onSubmit={result => onSaleConfirmed(result.sale.id)} /> : <>
+                <Discount draft={draft} onChange={changes => edit(changes)} onSave={changes => edit(changes, true)} />
+                <details className="sale-extras">
+                  <summary>Observaciones{draft.note && ' · Agregadas'}</summary>
+                  <label className="inventory-field">Nota opcional<textarea rows={2} maxLength={1000} value={draft.note ?? ''}
+                    onChange={event => edit({ note: event.target.value })} onBlur={() => persist(draft)} /></label>
+                </details>
+                <p className="commercial-muted">{!snapshot.cashInitialized ? 'Configurá el capital inicial desde Caja para confirmar ventas.'
+                  : snapshot.cashOpen ? 'Elegí las formas de pago para calcular el recargo y el total a cobrar.' : 'Caja cerrada · venta a cuenta disponible.'}</p>
+                <button type="button" className="primary-button" disabled={busy || blocked || !snapshot.cashInitialized || !draft.lines.length} onClick={prepareCheckout}>Continuar a confirmar</button>
+              </>}
+            </aside>
+          </div>
+        </>}
+        {page === 'debts' && <SaleHistory version={version} debtOnly cashOpen={snapshot.cashOpen} onPayment={setDebt} businessName={businessName} />}
+        {debt && <SalePayments debt={debt} cashOpen={snapshot.cashOpen} preferredPayment={preferredPayment}
+          onClose={() => setDebt(null)} onSubmit={result => {
+            setDebt(null)
+            setNotice(`Cobro registrado. Saldo ${money(result.balance)}.`)
+            setVersion(previous => previous + 1)
+          }} />}
+      </>}
     </div>
   )
 }

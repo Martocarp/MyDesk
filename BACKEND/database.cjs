@@ -113,6 +113,33 @@ const migrations = [
   ALTER TABLE sale_payments ADD COLUMN surcharge_rate INTEGER NOT NULL DEFAULT 0 CHECK (surcharge_rate >= 0);
   ALTER TABLE sale_payments ADD COLUMN surcharge_cents INTEGER NOT NULL DEFAULT 0
     CHECK (surcharge_cents >= 0 AND surcharge_cents < amount_cents)`,
+  `CREATE TABLE business_capital (
+    business_id INTEGER PRIMARY KEY REFERENCES business(id),
+    cash_cents INTEGER NOT NULL CHECK (cash_cents BETWEEN 0 AND 999999999999),
+    virtual_cents INTEGER NOT NULL CHECK (virtual_cents BETWEEN 0 AND 999999999999),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) STRICT;
+  ALTER TABLE sale_lines ADD COLUMN product_brand TEXT;
+  CREATE TABLE sale_documents (
+    id INTEGER PRIMARY KEY,
+    sale_id INTEGER NOT NULL REFERENCES sales(id),
+    operation_key TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    bytes BLOB NOT NULL CHECK (length(bytes) BETWEEN 1 AND 5242880),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (operation_key, position)
+  ) STRICT;
+  CREATE INDEX sale_documents_sale ON sale_documents(sale_id);
+  CREATE INDEX cash_movements_date ON cash_movements(created_at);
+  CREATE INDEX cash_sessions_open_date ON cash_sessions(opened_at);
+  CREATE INDEX cash_sessions_close_date ON cash_sessions(closed_at)`,
+  `ALTER TABLE business ADD COLUMN cash_initialized INTEGER NOT NULL DEFAULT 0 CHECK (cash_initialized IN (0, 1));
+  UPDATE business SET cash_initialized = 1
+    WHERE EXISTS (SELECT 1 FROM business_capital WHERE business_id = business.id)
+      OR EXISTS (SELECT 1 FROM cash_sessions)
+      OR EXISTS (SELECT 1 FROM cash_movements)
+      OR EXISTS (SELECT 1 FROM sales)`,
 ]
 
 function transaction(database, action, writable = true) {

@@ -1,29 +1,15 @@
 const { transaction } = require('./database.cjs')
-const { validate } = require('./validation.cjs')
+const { localPeriod } = require('./local-period.cjs')
 const { resultOf } = require('./commercial-errors.cjs')
 const { roundRatio } = require('./commercial-values.cjs')
 
-function dateFromInput(value) {
-  validate(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value), 'Ingresá fechas válidas.')
-  const date = new Date(value + 'T00:00:00')
-  const localParts = [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-  validate(localParts.join('-') === value.split('-').map(Number).join('-'), 'Ingresá fechas válidas.')
-  return date
-}
-
-const utcSql = (date) => date.toISOString().slice(0, 19).replace('T', ' ')
 const top = (list, field) => [...list].sort((a, b) => b[field] - a[field] || a.name.localeCompare(b.name, 'es')).slice(0, 8)
 const add = (map, key, value) => map.set(key, (map.get(key) ?? 0) + value)
 
 function createDashboardService(database, repository) {
   return function getDashboard(input) {
     return resultOf(() => transaction(database, () => {
-      const first = dateFromInput(input?.from)
-      const last = dateFromInput(input?.to)
-      validate(first <= last, 'La fecha inicial debe ser anterior o igual a la fecha final.')
-      last.setDate(last.getDate() + 1)
-      const start = utcSql(first)
-      const end = utcSql(last)
+      const { start, end } = localPeriod(input)
       const days = (Date.parse(input.to) - Date.parse(input.from)) / 86400000 + 1
       const sales = repository.sales(start, end)
       const lines = repository.lines(start, end)

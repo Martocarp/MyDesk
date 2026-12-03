@@ -13,3 +13,5 @@ export const methods = [
   ['transfer', 'Transferencia'],
   ['card', 'Tarjeta'],
 ]
+export const saleStatus = sale => sale.canceledAt ? 'canceled' : sale.balance <= 0 ? 'paid' : sale.paid > 0 ? 'partial' : 'pending'
+export const statusNames = { paid: 'Pagada', partial: 'Parcial', pending: 'Pendiente', canceled: 'Anulada' }

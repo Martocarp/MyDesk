@@ -2,12 +2,13 @@ import { useRef, useState } from 'react'
 import { decimalInput, money, percent } from './commercial.js'
 import usePaymentMethods from './usePaymentMethods.js'
 import Modal from './Modal.jsx'
+import { fileTypes, readSaleFiles } from './sale-files.js'
 
 function paymentRow(amount, method) {
   return { id: crypto.randomUUID(), amount, method, file: null }
 }
 
-export default function SalePayments({ checkout, debt, cashOpen, preferredPayment = 'cash', onSubmit, onClose }) {
+export default function SalePayments({ checkout, debt, cashOpen, preferredPayment = 'cash', onSubmit, onClose, inline = false }) {
   const { rows, loadError, reload } = usePaymentMethods()
   const operationKey = useRef(null)
   const [type, setType] = useState(debt || !cashOpen ? 'debt' : 'ticket')
@@ -16,6 +17,7 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
     : [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [files, setFiles] = useState([])
   const total = debt?.balance ?? checkout.total
   const methods = (rows ?? []).filter(method => method.active)
   const methodById = new Map(methods.map(method => [method.id, method]))
@@ -56,22 +58,30 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
       })))
       operationKey.current ??= crypto.randomUUID()
       const input = { operationKey: operationKey.current, payments: entries }
+      const documents = debt ? [] : await readSaleFiles(files)
       const result = debt
         ? await window.mydesk.payDebt({ ...input, saleId: debt.id })
-        : await window.mydesk.checkout({ ...input, type, debtor, revision: checkout.revision, expectedTotal: total })
+        : await window.mydesk.checkout({ ...input, documents, type, debtor, revision: checkout.revision, expectedTotal: total })
       if (result.ok) onSubmit(result.data)
       else setError(result.message)
-    } catch {
-      setError('No se pudo confirmar la operación. Volvé a intentar desde este formulario.')
+    } catch (error) {
+      setError(error.message.startsWith('Elegí') ? error.message : 'No se pudo confirmar la operación. Volvé a intentar desde este formulario.')
     } finally {
       setBusy(false)
     }
   }
 
-  return (
-    <Modal title={debt ? 'Cobrar deuda' : 'Confirmar venta'} busy={busy} onClose={onClose} warnOnChanges
-      subtitle={<p className="inventory-meta">{debt ? 'Saldo base' : 'Importe base de la venta'} · {money(total)}</p>}>
-      {(requestClose, markChanged) => <form onSubmit={submit} aria-busy={busy}>
+  const title = debt ? 'Cobrar deuda' : 'Confirmar venta'
+  const subtitle = <p className="inventory-meta">{debt ? 'Saldo base' : 'Importe base de la venta'} · {money(total)}</p>
+  const paymentTotal = (
+    <div className="ticket-payment-total">
+      <span>Total a cobrar</span><strong className="sale-accent">{money(paid + surcharge)}</strong>
+      <small>{paid >= total ? 'Pago completo' : paid > 0 ? 'Pago parcial' : 'Pendiente de cobro'}</small>
+      {paid < total && <small>Saldo pendiente · {money(total - paid)}</small>}
+    </div>
+  )
+  const feedback = error && <p className="inventory-error" role="alert">{error}</p>
+  const form = (requestClose, markChanged) => <form onSubmit={submit} aria-busy={busy}>
         <div className="inventory-dialog-body">
           <fieldset disabled={busy} className="inventory-fields">
             {!debt && (
@@ -83,8 +93,10 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
                 </select>
               </label>
             )}
-            {!debt && type === 'debt' && (
-              <label className="inventory-field">Nombre del deudor<input name="debtor" maxLength={120} required /></label>
+            {!debt && (
+              <label className="inventory-field">{type === 'debt' ? 'Nombre del deudor' : 'Cliente (opcional)'}
+                <input name="debtor" maxLength={120} required={type === 'debt'} />
+              </label>
             )}
             {!cashOpen && <p className="commercial-muted inventory-field-wide">Caja está cerrada. Podés registrar una venta a cuenta sin cobro inicial.</p>}
             {cashOpen && !rows && !loadError && <p role="status">Cargando formas de pago…</p>}
@@ -109,10 +121,12 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
                     <p className="commercial-muted inventory-field-wide">
                       Recargo {percent(payment.method?.rate ?? 0)} · {money(payment.surcharge)} · A cobrar {money(payment.base + payment.surcharge)}
                     </p>
-                    <label className="inventory-field inventory-field-wide">
-                      Comprobante PDF, PNG o JPG (opcional)
-                      <input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={event => changeRow(payment.id, { file: event.target.files[0] })} />
-                    </label>
+                    <details className="sale-extras inventory-field-wide">
+                      <summary>Comprobante del pago{payment.file && ' · Seleccionado'}</summary>
+                      <label className="inventory-field">PDF o imagen
+                        <input type="file" accept={fileTypes} onChange={event => changeRow(payment.id, { file: event.target.files[0] })} />
+                      </label>
+                    </details>
                     <button type="button" className="inventory-quiet" onClick={() => {
                       markChanged()
                       setPayments(previous => previous.filter(row => row.id !== payment.id))
@@ -123,22 +137,27 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
                   markChanged()
                   setPayments(previous => [...previous, paymentRow(decimalInput(Math.max(0, total - paid) / 100), preferredPayment)])
                 }}>Agregar pago</button>
-                <p className="commercial-muted">Base de los pagos {money(paid)} · Recargo total {money(surcharge)}
-                  {' · '}<strong>Total a cobrar {money(paid + surcharge)}</strong>
-                  {(debt || type === 'debt') && <> · Saldo pendiente {money(Math.max(0, total - paid))}</>}
-                </p>
+                <p className="commercial-muted">Base de los pagos {money(paid)} · Recargo total {money(surcharge)}</p>
               </div>
             )}
           </fieldset>
-          {error && <p className="inventory-error" role="alert">{error}</p>}
+          {!debt && <details className="sale-extras">
+            <summary>Documentos de la venta{files.length > 0 && ` · ${files.length} seleccionados`}</summary>
+            <label className="inventory-field">PDF o imágenes <input type="file" accept={fileTypes} multiple disabled={busy}
+              onChange={event => setFiles([...event.target.files])} /></label>
+          </details>}
+          {!inline && <>{paymentTotal}{feedback}</>}
         </div>
         <footer className="inventory-dialog-footer">
-          <button type="button" className="inventory-secondary" onClick={requestClose} disabled={busy}>Cancelar</button>
-          <button type="submit" className="primary-button" disabled={busy || (cashOpen && (!rows || loadError))}>
-            {busy ? 'Confirmando…' : (debt ? 'Registrar cobro' : 'Registrar venta')}
-          </button>
+          {inline && <>{paymentTotal}{feedback}</>}
+          <div className="commercial-actions ticket-payment-buttons">
+            <button type="button" className="inventory-secondary" onClick={requestClose} disabled={busy}>{inline ? 'Volver al carrito' : 'Cancelar'}</button>
+            <button type="submit" className="primary-button" disabled={busy || (cashOpen && (!rows || loadError))}>
+              {busy ? 'Confirmando…' : (debt ? 'Registrar cobro' : 'Confirmar venta')}
+            </button>
+          </div>
         </footer>
-      </form>}
-    </Modal>
-  )
+      </form>
+  return inline ? <div className="ticket-payment-panel"><h2>{title}</h2>{subtitle}{form(onClose, () => {})}</div>
+    : <Modal title={title} busy={busy} onClose={onClose} warnOnChanges subtitle={subtitle}>{form}</Modal>
 }

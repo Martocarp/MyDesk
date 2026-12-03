@@ -11,7 +11,7 @@ const themes = [
 async function configurationFrom(formData) {
   const { name, category, password, confirmation, theme, logo } = Object.fromEntries(formData)
   if (logo.size > 2 * 1024 * 1024) {
-    return { error: 'El logo debe pesar hasta 2 MB.' }
+    return { error: 'El logo debe pesar hasta 2 MB.', field: 'logo' }
   }
   const logoBytes = logo.name ? new Uint8Array(await logo.arrayBuffer()) : null
   return { input: { name, category, password, confirmation, theme, logo: logoBytes } }
@@ -33,7 +33,7 @@ export default function AccessScreen({ isSetup, initialMessage, notice, onSubmit
     try {
       const payload = isSetup ? await configurationFrom(data) : { input: data.get('password') }
       const result = payload.error
-        ? { ok: false, message: payload.error, field: 'logo' }
+        ? { ok: false, message: payload.error, field: payload.field }
         : await onSubmit(payload.input)
       if (!result.ok) {
         setError(result.message)

@@ -3,6 +3,8 @@ const { validate, readDecimal, readId, readText, ValidationError } = require('./
 const { resultOf } = require('./commercial-errors.cjs')
 const { roundRatio, operationKey } = require('./commercial-values.cjs')
 const { createPaymentMethods } = require('./payment-methods.cjs')
+const { createCapitalRepository } = require('./business-capital.cjs')
+const { localPeriod } = require('./local-period.cjs')
 
 const maxTotal = 999999999999
 const maxAttachment = 5 * 1024 * 1024
@@ -10,6 +12,21 @@ const signatures = [
   ['pdf', Buffer.from('%PDF-')], ['png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])],
   ['jpg', Buffer.from([255, 216, 255])],
 ]
+
+function readDocuments(input) {
+  const files = input ?? []
+  validate(Array.isArray(files) && files.length <= 5, 'Podés adjuntar hasta cinco documentos por operación.')
+  return files.map(file => {
+    const name = readText(file?.name, undefined, 'el nombre del documento', 120)
+    validate(file.bytes instanceof Uint8Array && file.bytes.length <= maxAttachment, 'Cada documento debe pesar hasta 5 MB.')
+    const bytes = Buffer.from(file.bytes)
+    const format = signatures.find(([, signature]) => bytes.subarray(0, signature.length).equals(signature))?.[0]
+    const extension = /\.([a-z]+)$/i.exec(name)?.[1].toLowerCase()
+    validate(format && (extension === format || (format === 'jpg' && extension === 'jpeg')), 'Adjuntá PDF, PNG o JPG con su extensión correspondiente.')
+    const safeName = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\.[^.]*$/, '').replace(/^[. ]+/, '')
+    return { name: `${safeName || 'documento'}.${format}`, bytes }
+  })
+}
 
 function readDiscount(draft, subtotal) {
   const mode = draft.discountMode ?? 'none'
@@ -50,6 +67,7 @@ function readPayments(input, paymentMethods) {
 
 function createSalesService(database, sales, cash, inventory) {
   const paymentMethods = createPaymentMethods(database)
+  const capitalRepository = createCapitalRepository(database)
   const unavailableWarning = 'Quitá los productos no disponibles del carrito antes de confirmar la venta.'
   const quantities = draft => new Map((draft.lines ?? []).map(line => [line.itemId, line.quantity]))
 
@@ -106,6 +124,7 @@ function createSalesService(database, sales, cash, inventory) {
   function getRegister() {
     return transaction(database, () => ({
       ...readCart(), catalog: sales.listCatalog(), cashOpen: Boolean(cash.getActive()),
+      cashInitialized: Boolean(capitalRepository.getState()?.initialized),
     }), false)
   }
 
@@ -128,7 +147,50 @@ function createSalesService(database, sales, cash, inventory) {
     const payments = sales.listPayments(sale.id)
     const paid = payments.reduce((sum, payment) => sum + payment.amount, 0)
     const credited = payments.reduce((sum, payment) => sum + payment.credited, 0)
-    return { ...sale, paid, balance: sale.total - credited, payments, lines: sales.listLines(sale.id) }
+    return { ...sale, paid, balance: sale.total - credited, payments, lines: sales.listLines(sale.id), documents: sales.listDocuments(sale.id) }
+  }
+
+  function getSale(input) {
+    return resultOf(() => transaction(database, () => {
+      const sale = sales.getSale(readId(input?.id, undefined, 'La venta no es válida.'))
+      validate(sale, 'La venta ya no está disponible.')
+      return saleDetails(sale)
+    }, false))
+  }
+
+  function history(input) {
+    return resultOf(() => transaction(database, () => {
+      const period = localPeriod(input)
+      const before = readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, 'La página no es válida.')
+      const status = input.status || null
+      validate(status === null || ['paid', 'partial', 'pending', 'canceled'].includes(status), 'El estado de pago no es válido.')
+      validate(!input.ticket || /^\d+$/.test(String(input.ticket)), 'Ingresá un número de ticket válido.')
+      const ticket = input.ticket ? readId(Number(input.ticket), undefined, 'Ingresá un número de ticket válido.') : null
+      const filters = { ...period, status, ticket,
+        customer: readText(input.customer ?? '', undefined, 'el cliente', 120, false),
+        method: input.method ? readText(input.method, undefined, 'la forma de pago', 36) : null }
+      const rows = sales.history(filters, before)
+      return { rows: rows.slice(0, 40).map(row => ({ ...row, methods: JSON.parse(row.methods) })),
+        hasMore: rows.length > 40,
+        ...(input.before === undefined ? { summary: sales.historyTotals(filters), methods: sales.historyMethods() } : {}) }
+    }, false))
+  }
+
+  function addDocuments(input) {
+    return resultOf(() => transaction(database, () => {
+      const id = readId(input?.saleId, undefined, 'La venta no es válida.')
+      const sale = sales.getSale(id)
+      validate(sale, 'La venta ya no está disponible.')
+      const key = operationKey(input.operationKey)
+      const prior = sales.documentOperation(key)
+      validate(!prior || prior.saleId === id, 'El identificador de la operación ya se usó.')
+      if (!prior) {
+        const documents = readDocuments(input.documents)
+        validate(documents.length, 'Elegí al menos un documento.')
+        documents.forEach((doc, index) => sales.addDocument(id, key, index, doc))
+      }
+      return sales.listDocuments(id)
+    }))
   }
 
   function listSales(input) {
@@ -156,6 +218,7 @@ function createSalesService(database, sales, cash, inventory) {
       const key = operationKey(input?.operationKey)
       const prior = sales.getSaleByKey(key)
       if (prior) return { sale: saleDetails(sales.getSale(prior.id)), ...readCart() }
+      capitalRepository.requireReady()
       validate(!sales.getPaymentBatch(key), 'El identificador de la operación ya se usó.')
       validate(input.type === 'ticket' || input.type === 'debt', 'Elegí un tipo de venta válido.')
       const draft = sales.getCart()
@@ -164,11 +227,12 @@ function createSalesService(database, sales, cash, inventory) {
       validate(cart.lines.length, 'Agregá al menos un producto al carrito.')
       validate(input.expectedTotal === cart.total, 'Cambió el total del carrito. Revisá los importes y volvé a intentar.')
       const entries = readPayments(input.payments, paymentMethods)
+      const documents = readDocuments(input.documents)
       const paid = entries.reduce((sum, payment) => sum + payment.base, 0)
       const isDebt = input.type === 'debt'
       validate(isDebt ? (paid < cart.total) : (paid === cart.total),
         isDebt ? 'El pago inicial debe dejar un saldo pendiente.' : 'Los pagos deben sumar exactamente el total de la venta.')
-      const debtor = isDebt ? readText(input.debtor, 'debtor', 'el nombre del deudor', 120) : ''
+      const debtor = readText(input.debtor ?? '', 'debtor', isDebt ? 'el nombre del deudor' : 'el nombre del cliente', 120, isDebt)
       const session = cash.getActive()
       validate((isDebt && !entries.length) || session, 'Abrí Caja antes de registrar un ticket o un cobro.')
 
@@ -183,6 +247,7 @@ function createSalesService(database, sales, cash, inventory) {
         inventory.recordMovement('sale', before, updated, `Venta #${saleId}`)
       }
       recordPayments(key, saleId, entries, session, 'initial')
+      documents.forEach((doc, index) => sales.addDocument(saleId, 'sale:' + key, index, doc))
       sales.setCart({})
       return { sale: saleDetails(sales.getSale(saleId)), ...readCart() }
     }))
@@ -197,6 +262,7 @@ function createSalesService(database, sales, cash, inventory) {
         validate(prior.saleId === saleId && !sales.getSaleByKey(key), 'El identificador de la operación ya se usó.')
         return saleDetails(sales.getSale(saleId))
       }
+      capitalRepository.requireReady()
       validate(!sales.getSaleByKey(key), 'El identificador de la operación ya se usó.')
       const sale = sales.getSale(saleId)
       validate(sale?.type === 'debt' && !sale.canceledAt, 'La deuda no está disponible para cobrar.')
@@ -230,7 +296,15 @@ function createSalesService(database, sales, cash, inventory) {
     })
   }
 
-  return { getRegister, saveCart, checkout, listSales, payDebt, cancelSale, getAttachment }
+  function getDocument(id) {
+    return resultOf(() => {
+      const document = sales.getDocument(readId(id, undefined, 'El documento no es válido.'))
+      validate(document, 'El documento ya no está disponible.')
+      return document
+    })
+  }
+
+  return { getRegister, saveCart, checkout, listSales, history, getSale, payDebt, cancelSale, getAttachment, addDocuments, getDocument }
 }
 
 module.exports = { createSalesService }

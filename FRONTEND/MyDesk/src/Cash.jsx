@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { methods, money, timestamp } from './commercial.js'
 import Modal from './Modal.jsx'
+import CashCapital from './CashCapital.jsx'
+import DateFilter from './DateFilter.jsx'
+import { presetPeriod } from './date-period.js'
 import usePaymentMethods from './usePaymentMethods.js'
 import './Commercial.css'
 import './Cash.css'
@@ -21,6 +24,7 @@ function Funds({ available, formatMoney, hidden, onToggle }) {
       <div className="cash-hero">
         <div className="cash-hero-content">
           <h2>Dinero total</h2>
+          <small>Saldos actuales</small>
           <strong>{formatMoney(available.total)}</strong>
         </div>
         <button type="button" className="inventory-secondary cash-visibility" onClick={onToggle}
@@ -79,16 +83,16 @@ function DaySummary({ session, open, formatMoney, onAction }) {
   )
 }
 
-function Movements({ rows, formatMoney, onDetails, onMore, busy }) {
+function Movements({ rows, formatMoney, onDetails, onMore, busy, showDate }) {
   if (!rows.length) return <p className="commercial-muted">Todavía no hay movimientos registrados.</p>
   return (
     <>
       <div className="cash-table-scroll">
         <table className="cash-table">
-          <thead><tr>{['Hora', 'Concepto', 'Tipo', 'Forma de pago', 'Importe'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          <thead><tr>{[showDate ? 'Fecha y hora' : 'Hora', 'Concepto', 'Tipo', 'Forma de pago', 'Importe'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>
             {rows.map(row => <tr key={row.id}>
-              <td>{movementTime(row.createdAt)}</td>
+              <td>{showDate ? timestamp(row.createdAt) : movementTime(row.createdAt)}</td>
               <td>{onDetails
                 ? <button type="button" className="cash-detail-link" onClick={() => onDetails(row)}>{conceptNames[row.concept]}</button>
                 : <>{conceptNames[row.concept]}{row.note && <small>{row.note}</small>}</>}</td>
@@ -141,13 +145,15 @@ function SessionDetail({ session, formatMoney, onClose }) {
 
   return (
     <Modal title={`Sesión #${session.id}`} onClose={onClose}
-      subtitle={<p className="inventory-meta">Cierre {timestamp(session.closedAt)}</p>}>
+      subtitle={<p className="inventory-meta">{session.closedAt ? `Cierre ${timestamp(session.closedAt)}` : `Apertura ${timestamp(session.openedAt)} · Abierta`}</p>}>
       <div className="inventory-dialog-body">
         <dl className="commercial-grid commercial-totals">
           <div><dt>Efectivo inicial</dt><dd>{formatMoney(session.opening)}</dd></div>
-          <div><dt>Efectivo esperado</dt><dd>{formatMoney(session.expected)}</dd></div>
-          <div><dt>Efectivo contado</dt><dd>{formatMoney(session.counted)}</dd></div>
-          <div><dt>Diferencia</dt><dd>{formatMoney(session.counted - session.expected)}</dd></div>
+          <div><dt>Efectivo esperado</dt><dd>{data || session.closedAt ? formatMoney(data?.session.expected ?? session.expected) : '—'}</dd></div>
+          {session.closedAt && <>
+            <div><dt>Efectivo contado</dt><dd>{formatMoney(session.counted)}</dd></div>
+            <div><dt>Diferencia</dt><dd>{formatMoney(session.counted - session.expected)}</dd></div>
+          </>}
           {data?.session.totals.filter(row => row.method !== 'cash').map(row => <div key={row.method}>
             <dt>{row.method === 'transfer' ? 'Transferencias y otras formas virtuales' : methodNames[row.method]}</dt>
             <dd>{formatMoney(row.income - row.expense)}</dd></div>)}
@@ -166,6 +172,68 @@ const actionLabels = {
   open: ['Abrir Caja', 'Abrir Caja', 'Caja abierta.'],
   movement: ['Registrar movimiento', 'Guardar movimiento', 'Movimiento registrado.'],
   close: ['Arqueo y cierre', 'Confirmar cierre', 'Caja cerrada.'],
+}
+
+function CashPeriod({ period, formatMoney, onDetails, onSession }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let current = true
+    window.mydesk.getCashPeriod(period).then(result => {
+      if (!current) return
+      if (result.ok) setData(result.data)
+      else setError(result.message)
+    }).catch(() => { if (current) setError('No se pudo consultar el período.') })
+    return () => { current = false }
+  }, [period])
+
+  async function more(sessions) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const cursor = sessions ? { sessionsBefore: data.sessions.at(-1).id } : { before: data.rows.at(-1).id }
+      const result = await window.mydesk.getCashPeriod({ ...period, ...cursor })
+      if (!result.ok) setError(result.message)
+      else setData(previous => sessions
+        ? { ...previous, sessions: [...previous.sessions, ...result.data.sessions], hasMoreSessions: result.data.hasMoreSessions }
+        : { ...previous, rows: [...previous.rows, ...result.data.rows], hasMore: result.data.hasMore })
+    } catch { setError('No se pudo cargar la siguiente página.') }
+    finally { setBusy(false) }
+  }
+
+  const title = period.from === period.to ? 'Caja del día' : 'Resumen del período'
+  return <>
+    <section className="commercial-panel">
+      <h2>{title}</h2>
+      {error && <p role="alert" className="inventory-error">{error}</p>}
+      {!data && !error && <p role="status">Consultando Caja…</p>}
+      {data && <dl className="commercial-grid commercial-totals">
+        {[
+          ['Ventas cobradas', data.flows.sales], ['Cobros posteriores', data.flows.debtPayments],
+          ['Otros ingresos', data.flows.otherIncome], ['Egresos', data.flows.expenses ? -data.flows.expenses : 0],
+        ].map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{formatMoney(amount)}</dd></div>)}
+      </dl>}
+    </section>
+    {data && <>
+      <section className="commercial-panel">
+        <h2>Movimientos {period.from === period.to ? 'del día' : 'del período'}</h2>
+        <Movements rows={data.rows} formatMoney={formatMoney} busy={busy} onDetails={onDetails} showDate={period.from !== period.to}
+          onMore={data.hasMore ? () => more(false) : null} />
+      </section>
+      <section className="commercial-panel">
+        <h2>Sesiones del período</h2>
+        {!data.sessions.length && <p className="commercial-muted">No se encontraron sesiones para estas fechas.</p>}
+        <ul className="commercial-list">{data.sessions.map(session => <li key={session.id} className="cash-session-row">
+          <strong>Sesión #{session.id}</strong><span>Apertura {timestamp(session.openedAt)}</span>
+          <span>{session.closedAt ? `Cierre ${timestamp(session.closedAt)}` : 'Abierta'}</span>
+          <button type="button" className="inventory-secondary" onClick={() => onSession(session)}>Ver sesión #{session.id}</button>
+        </li>)}</ul>
+        {data.hasMoreSessions && <button type="button" className="inventory-secondary" disabled={busy} onClick={() => more(true)}>Ver más sesiones</button>}
+      </section>
+    </>}
+  </>
 }
 
 function CashOperation({ mode, active, preferredPayment, formatMoney, onClose, onSaved }) {
@@ -248,7 +316,7 @@ function CashOperation({ mode, active, preferredPayment, formatMoney, onClose, o
   )
 }
 
-export default function Cash({ preferredPayment }) {
+export default function Cash({ preferredPayment, period, onPeriodChange }) {
   const [snapshot, setSnapshot] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -256,7 +324,10 @@ export default function Cash({ preferredPayment }) {
   const [attempt, setAttempt] = useState(0)
   const [hidden, setHidden] = useState(false)
   const [modal, setModal] = useState(null)
+  const [capitalDismissed, setCapitalDismissed] = useState(false)
   const [moreSessions, setMoreSessions] = useState(true)
+  const today = presetPeriod('today').from
+  const showToday = period.from === today && period.to === today
   const formatMoney = value => hidden ? '••••••' : money(value)
 
   useEffect(() => {
@@ -305,13 +376,35 @@ export default function Cash({ preferredPayment }) {
     <div className="commercial-layout cash-layout">
       <header className="cash-page-heading">
         <h1><span className="cash-icon" aria-hidden="true">▤</span> Caja</h1>
-        {snapshot && <time className="cash-date" dateTime={snapshot.day.date}>{dayFormatter.format(new Date(snapshot.day.date))}</time>}
+        {snapshot && <div className="cash-date">
+          <time dateTime={period.from}>{dayFormatter.format(new Date(period.from + 'T00:00:00'))}</time>
+          {period.to !== period.from && <> al <time dateTime={period.to}>{dayFormatter.format(new Date(period.to + 'T00:00:00'))}</time></>}
+        </div>}
       </header>
       {notice && <p className="inventory-notice" role="status">{notice}</p>}
       {error && <p className="inventory-error" role="alert">{error} <button type="button" className="inventory-quiet" onClick={refresh}>Volver a consultar</button></p>}
       {!snapshot && !error && <p role="status">Consultando Caja…</p>}
-      {snapshot && <>
+      {snapshot && !snapshot.initialized && <>
+        <section className="commercial-panel">
+          <h2>Capital inicial pendiente</h2>
+          <p>Configurá el dinero disponible para comenzar a operar en Caja.</p>
+          <button type="button" className="primary-button" onClick={() => setCapitalDismissed(false)}>Configurar capital inicial</button>
+        </section>
+        {!capitalDismissed && <CashCapital onClose={() => setCapitalDismissed(true)} onSaved={() => {
+          setCapitalDismissed(true)
+          setNotice('Capital inicial configurado.')
+          refresh()
+        }} />}
+      </>}
+      {snapshot?.initialized && <>
         <Funds available={snapshot.available} hidden={hidden} formatMoney={formatMoney} onToggle={() => setHidden(previous => !previous)} />
+        <div className="commercial-panel commercial-actions">
+          <DateFilter period={period} onChange={onPeriodChange} />
+          {snapshot.capital && <button type="button" className="inventory-secondary" onClick={() => setModal({ type: 'capital' })}>Ver capital inicial</button>}
+        </div>
+        {!showToday && <CashPeriod key={`${period.from}:${period.to}`} period={period} formatMoney={formatMoney}
+          onDetails={row => setModal({ type: 'movement', row })} onSession={session => setModal({ type: 'session', session })} />}
+        {showToday && <>
         <DaySummary session={snapshot.day.session} open={Boolean(snapshot.active)} formatMoney={formatMoney}
           onAction={mode => setModal({ type: 'operation', mode })} />
         <section className="commercial-panel">
@@ -331,7 +424,17 @@ export default function Cash({ preferredPayment }) {
           {moreSessions && snapshot.sessions.length >= 30 && <button type="button" className="inventory-secondary cash-more"
             disabled={busy} onClick={() => more('sessions')}>Ver sesiones anteriores</button>}
         </section>
+        </>}
       </>}
+      {modal?.type === 'capital' && <Modal title="Capital inicial" compact onClose={() => setModal(null)}
+        subtitle={<p className="inventory-meta">{timestamp(snapshot.capital.createdAt)}</p>}>
+        <div className="inventory-dialog-body">
+          <p>Dinero virtual · {formatMoney(snapshot.capital.virtual)}</p>
+          <p>Dinero en efectivo · {formatMoney(snapshot.capital.physical)}</p>
+          <p><strong>Total · {formatMoney(snapshot.capital.virtual + snapshot.capital.physical)}</strong></p>
+        </div>
+        <footer className="inventory-dialog-footer"><button type="button" className="inventory-secondary" onClick={() => setModal(null)}>Cerrar</button></footer>
+      </Modal>}
       {modal?.type === 'operation' && <CashOperation mode={modal.mode} active={snapshot.active} preferredPayment={preferredPayment}
         formatMoney={formatMoney} onClose={() => setModal(null)} onSaved={message => {
           setModal(null)

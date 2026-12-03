@@ -3,6 +3,8 @@ const { validate, readDecimal, readId, readText } = require('./validation.cjs')
 const { resultOf } = require('./commercial-errors.cjs')
 const { operationKey } = require('./commercial-values.cjs')
 const { createPaymentMethods } = require('./payment-methods.cjs')
+const { createCapitalRepository, readCapital } = require('./business-capital.cjs')
+const { localPeriod, utcSql } = require('./local-period.cjs')
 
 const directions = {
   expense: -1, withdrawal: -1, contribution: 1, supplier: -1, other_income: 1, other_expense: -1,
@@ -21,12 +23,12 @@ function localDay() {
   const now = new Date()
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
-  const sqlDate = date => date.toISOString().slice(0, 19).replace('T', ' ')
-  return { date: now.toISOString(), start: sqlDate(start), end: sqlDate(end) }
+  return { date: now.toISOString(), start: utcSql(start), end: utcSql(end) }
 }
 
 function createCashService(database, cash) {
   const paymentMethods = createPaymentMethods(database)
+  const capitalRepository = createCapitalRepository(database)
   function movementPage(day, before) {
     const rows = cash.dayMovements(day.start, day.end, before)
     return { rows: rows.slice(0, 60), hasMore: rows.length > 60 }
@@ -40,13 +42,17 @@ function createCashService(database, cash) {
       const latest = sessions[0]
       const day = localDay()
       const current = active ?? (latest?.closedAt >= day.start && latest.closedAt < day.end ? latest : null)
-      const physical = active?.expected ?? latest?.counted ?? 0
-      const { virtual, unverifiedCardIncome } = cash.availableVirtual()
+      const capital = capitalRepository.get()
+      const { virtual: virtualNet, physicalNet, unverifiedCardIncome } = cash.availableVirtual()
+      const physical = capital ? capital.physical + physicalNet + cash.auditNet() : (active?.expected ?? latest?.counted ?? 0)
+      const virtual = virtualNet + (capital?.virtual ?? 0)
       const flows = current ? cash.sessionFlows(current.id) : null
       return {
         active,
         movements: active ? cash.listMovements(active.id, Number.MAX_SAFE_INTEGER) : [],
         sessions,
+        capital: capital ?? null,
+        initialized: Boolean(capitalRepository.getState()?.initialized),
         available: { physical, virtual, total: physical + virtual, unverifiedCardIncome },
         day: {
           date: day.date, start: day.start,
@@ -59,6 +65,32 @@ function createCashService(database, cash) {
     }, false)
   }
 
+  function initializeCapital(input) {
+    return resultOf(() => transaction(database, () => {
+      const state = capitalRepository.getState()
+      validate(state, 'Primero configurá el comercio.')
+      if (state.initialized) return capitalRepository.get() ?? null
+      validate(['zero', 'existing'].includes(input?.capitalMode), 'Elegí cómo querés iniciar Caja.')
+      const capital = readCapital(input)
+      validate(capital.ok, capital.message, capital.field)
+      capitalRepository.add(capital.data)
+      capitalRepository.markReady()
+      return capitalRepository.get()
+    }))
+  }
+
+  function getPeriod(input) {
+    return resultOf(() => transaction(database, () => {
+      const { start, end } = localPeriod(input)
+      const before = input.before === undefined ? Number.MAX_SAFE_INTEGER : readId(input.before, undefined, 'La página no es válida.')
+      const sessionsBefore = input.sessionsBefore === undefined ? Number.MAX_SAFE_INTEGER
+        : readId(input.sessionsBefore, undefined, 'La página de sesiones no es válida.')
+      const sessions = cash.periodSessions(start, end, sessionsBefore)
+      return { ...movementPage({ start, end }, before), flows: cash.periodFlows(start, end),
+        sessions: sessions.slice(0, 30), hasMoreSessions: sessions.length > 30 }
+    }, false))
+  }
+
   function getDayMovements(input) {
     return resultOf(() => {
       const day = localDay()
@@ -69,6 +101,7 @@ function createCashService(database, cash) {
 
   function openCash(input) {
     return resultOf(() => transaction(database, () => {
+      capitalRepository.requireReady()
       validate(!cash.getActive(), 'Ya hay una Caja abierta.')
       const amount = readDecimal(input?.opening, 'opening', 'el efectivo inicial', 2)
       return sessionSummary(cash, cash.open(amount))
@@ -77,6 +110,7 @@ function createCashService(database, cash) {
 
   function addMovement(input) {
     return resultOf(() => transaction(database, () => {
+      capitalRepository.requireReady()
       const sourceKey = 'manual:' + operationKey(input?.operationKey)
       const prior = cash.findMovement(sourceKey)
       if (prior) {
@@ -100,6 +134,7 @@ function createCashService(database, cash) {
 
   function closeCash(input) {
     return resultOf(() => transaction(database, () => {
+      capitalRepository.requireReady()
       const session = cash.getActive()
       validate(session && session.id === input?.sessionId, 'La sesión de Caja cambió. Volvé a consultar Caja.')
       const { expected } = sessionSummary(cash, session)
@@ -124,7 +159,7 @@ function createCashService(database, cash) {
     return resultOf(() => cash.listSessions(readId(before, undefined, 'La página no es válida.')))
   }
 
-  return { getCash, getDayMovements, openCash, addMovement, closeCash, getSession, listSessions }
+  return { getCash, initializeCapital, getDayMovements, getPeriod, openCash, addMovement, closeCash, getSession, listSessions }
 }
 
 module.exports = { createCashService }

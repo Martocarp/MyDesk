@@ -13,10 +13,14 @@ const { createSalesService } = require('./sales-service.cjs')
 const { createDashboardRepository } = require('./dashboard-repository.cjs')
 const { createDashboardService } = require('./dashboard-service.cjs')
 const { createPaymentMethods } = require('./payment-methods.cjs')
+const { createCapitalRepository, readCapital } = require('./business-capital.cjs')
+const { localPeriod } = require('./local-period.cjs')
 
-function fixture(t) {
+function fixture(t, initialized = true) {
   const db = openDatabase(':memory:')
   t.after(() => db.close())
+  db.prepare(`INSERT INTO business (id, name, category, theme, password_salt, password_hash, cash_initialized)
+    VALUES (1, 'Prueba', 'Prueba', 'blue', zeroblob(16), zeroblob(64), ?)`).run(Number(initialized))
   const inventory = createInventoryRepository(db)
   const catalog = createInventoryService(inventory)
   const categoryId = catalog.saveCategory({ name: 'Temporal' }).item.id
@@ -33,6 +37,172 @@ function fixture(t) {
   const open = () => cashService.openCash({ opening: '500' })
   return { db, itemId, inventory, cashService, sales, draft, open }
 }
+
+test('Historial filtra fechas locales, cliente, ticket, estado y pago sin cargar los documentos', (t) => {
+  const { db, sales, draft, open, itemId } = fixture(t)
+  open()
+  db.prepare('UPDATE inventory_products SET brand = ?').run('Marca histórica')
+  const cart = draft('1')
+  const document = { name: 'factura.pdf', bytes: Buffer.from('%PDF-1.7') }
+  const args = { operationKey: 'historial-filtro-001', type: 'debt', debtor: 'Álvarez', revision: cart.draft.revision,
+    expectedTotal: 10000, payments: [{ method: 'transfer', amount: '30' }], documents: [document] }
+  assert.equal(sales.checkout({ ...args, documents: [{ name: 'fallo.png', bytes: document.bytes }] }).ok, false)
+  const sale = sales.checkout(args).data.sale
+  assert.equal(sales.checkout(args).data.sale.id, sale.id)
+  assert.equal(sale.lines[0].brand, 'Marca histórica')
+  assert.equal(sale.documents.length, 1)
+  const day = { from: '2026-02-28', to: '2026-02-28' }
+  db.prepare('UPDATE sales SET created_at = ? WHERE id = ?').run(localPeriod(day).start, sale.id)
+  const query = { ...day, customer: 'alvarez', status: 'partial', method: 'transfer', ticket: String(sale.id) }
+  const result = sales.history(query).data
+  assert.equal(result.rows[0].id, sale.id)
+  assert.equal(result.rows[0].documents, 1)
+  assert.equal('lines' in result.rows[0], false)
+  assert.deepEqual({ ...result.summary }, { count: 1, registered: 10000, outstanding: 7000, paid: 3000 })
+  assert.equal(sales.history({ ...query, from: '2026-03-01', to: '2026-03-01' }).data.rows.length, 0)
+  assert.equal(sales.history({ ...query, status: 'paid' }).data.rows.length, 0)
+  assert.equal(sales.history({ ...query, from: '2026-03-01' }).ok, false)
+  const png = { name: 'imagen.png', bytes: Buffer.from('89504e470d0a1a0a', 'hex') }
+  const upload = { saleId: sale.id, operationKey: 'archivo-historia-01', documents: [png] }
+  assert.equal(sales.addDocuments(upload).data.length, 2)
+  assert.equal(sales.addDocuments(upload).data.length, 2)
+  db.prepare('UPDATE inventory_items SET active = 0, deleted_at = CURRENT_TIMESTAMP WHERE id = ?').run(itemId)
+  db.exec("UPDATE inventory_products SET brand = 'Marca nueva'")
+  const historical = sales.getSale({ id: sale.id }).data
+  assert.deepEqual(historical.lines[0], sale.lines[0])
+  assert.equal(historical.total, sale.total)
+  assert.deepEqual(sales.getDocument(historical.documents[1].id).data.bytes, new Uint8Array(png.bytes))
+})
+
+test('consulta un historial paginado con fechas inclusivas sin repetir tickets', (t) => {
+  const { db, sales } = fixture(t)
+  const dates = { from: '2026-02-28', to: '2026-03-01' }
+  const { start, end } = localPeriod(dates)
+  const insert = db.prepare(`INSERT INTO sales
+    (operation_key, type, debtor, note, subtotal_cents, discount_cents, surcharge_cents, total_cents, created_at)
+    VALUES (?, 'debt', 'Prueba', '', 100, 0, 0, 100, ?)`)
+  for (let i = 0; i < 65; i++) insert.run('paginacion-' + i, start)
+  insert.run('fuera-de-rango', end)
+  const first = sales.history(dates).data
+  const rest = sales.history({ ...dates, before: first.rows.at(-1).id }).data
+  assert.equal(first.rows.length, 40)
+  assert.equal(first.summary.count, 65)
+  assert.equal(first.hasMore, true)
+  assert.equal(rest.rows.length, 25)
+  assert.equal(rest.hasMore, false)
+  assert.equal(new Set([...first.rows, ...rest.rows].map(row => row.id)).size, 65)
+})
+
+test('los períodos rápidos conservan los límites del mes y usan días locales', async () => {
+  const { presetPeriod } = await import('../FRONTEND/MyDesk/src/date-period.js')
+  const now = new Date(2026, 0, 2, 18)
+  assert.deepEqual(presetPeriod('today', now), { preset: 'today', from: '2026-01-02', to: '2026-01-02' })
+  assert.deepEqual(presetPeriod('yesterday', now), { preset: 'yesterday', from: '2026-01-01', to: '2026-01-01' })
+  assert.deepEqual(presetPeriod('week', now), { preset: 'week', from: '2025-12-27', to: '2026-01-02' })
+  assert.deepEqual(presetPeriod('month', now), { preset: 'month', from: '2026-01-01', to: '2026-01-02' })
+  assert.deepEqual(presetPeriod('previous', now), { preset: 'previous', from: '2025-12-01', to: '2025-12-31' })
+})
+
+test('capital inicial en centavos, aperturas independientes y consultas de Caja de solo lectura', (t) => {
+  const { db, cashService, open, sales, draft } = fixture(t, false)
+  assert.deepEqual(readCapital({ capitalMode: 'zero' }).data, { physical: 0, virtual: 0 })
+  assert.deepEqual(readCapital({ capitalMode: 'existing', capitalCash: '0', capitalVirtual: '1,15' }).data, { physical: 0, virtual: 115 })
+  assert.deepEqual(readCapital({ capitalMode: 'existing', capitalCash: '4,25', capitalVirtual: '0' }).data, { physical: 425, virtual: 0 })
+  assert.equal(readCapital({ capitalMode: 'existing', capitalCash: '-2', capitalVirtual: '0' }).ok, false)
+  assert.equal(readCapital({ capitalMode: 'existing', capitalCash: '0', capitalVirtual: 'x' }).ok, false)
+  assert.equal(cashService.getCash().initialized, false)
+  assert.equal(open().ok, false)
+  assert.match(cashService.addMovement({}).message, /capital inicial/)
+  assert.match(cashService.closeCash({}).message, /capital inicial/)
+  const cart = draft('1')
+  assert.equal(sales.getRegister().cashInitialized, false)
+  const blockedSale = sales.checkout({ operationKey: 'venta-sin-capital-01', type: 'debt',
+    debtor: 'Temporal', revision: cart.draft.revision, expectedTotal: 10000 })
+  assert.match(blockedSale.message, /capital inicial/)
+  assert.match(sales.payDebt({ operationKey: 'cobro-sin-capital-01', saleId: 1 }).message, /capital inicial/)
+  const capital = createCapitalRepository(db)
+  const input = { capitalMode: 'existing', capitalCash: '450,13', capitalVirtual: '800,87' }
+  assert.equal(cashService.initializeCapital({ ...input, capitalCash: '-1' }).field, 'capitalCash')
+  db.exec("CREATE TEMP TRIGGER fail_init BEFORE UPDATE OF cash_initialized ON business BEGIN SELECT RAISE(ABORT, 'fallo de estado'); END")
+  assert.throws(() => cashService.initializeCapital(input), /fallo de estado/)
+  assert.equal(capital.get(), undefined)
+  assert.equal(cashService.getCash().initialized, false)
+  db.exec('DROP TRIGGER fail_init')
+  const recorded = cashService.initializeCapital(input).data
+  assert.deepEqual(cashService.initializeCapital({ capitalMode: 'zero' }).data, recorded)
+  assert.equal(cashService.getCash().initialized, true)
+  assert.equal(sales.getRegister().cashInitialized, true)
+  assert.throws(() => capital.add({ physical: 1, virtual: 1 }), /UNIQUE/)
+  const before = cashService.getCash().available
+  assert.deepEqual(before, { physical: 45013, virtual: 80087, total: 125100, unverifiedCardIncome: 0 })
+  const session = open().data
+  assert.deepEqual(cashService.getCash().available, before)
+  const history = cashService.getPeriod({ from: '2020-01-01', to: '2020-01-31' }).data
+  assert.equal(history.rows.length, 0)
+  assert.equal(history.sessions.length, 0)
+  assert.equal(history.flows.sales, 0)
+  assert.equal(cashService.getCash().active.id, session.id)
+  assert.equal(cashService.closeCash({ sessionId: session.id, expected: 50000, counted: '500' }).ok, true)
+  assert.deepEqual(cashService.getCash().available, before)
+  const dashboard = createDashboardService(db, createDashboardRepository(db))
+  const { summary } = dashboard({ from: '2000-01-01', to: '2100-01-01' }).data
+  assert.equal(summary.sales + summary.received + summary.gross, 0)
+})
+
+test('configurar Caja desde cero o con un solo importe registra una única operación', (t) => {
+  for (const [input, expected] of [
+    [{ capitalMode: 'zero' }, [0, 0]],
+    [{ capitalMode: 'existing', capitalCash: '12,34' }, [1234, 0]],
+    [{ capitalMode: 'existing', capitalCash: '', capitalVirtual: '23,45' }, [0, 2345]],
+  ]) {
+    const { db, cashService } = fixture(t, false)
+    assert.equal(cashService.initializeCapital({}).ok, false)
+    assert.equal(cashService.getCash().initialized, false)
+    assert.equal(cashService.initializeCapital(input).ok, true)
+    const snapshot = cashService.getCash()
+    assert.equal(snapshot.initialized, true)
+    assert.deepEqual([snapshot.available.physical, snapshot.available.virtual], expected)
+    assert.equal(snapshot.active, null)
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM business_capital').get().count, 1)
+  }
+})
+
+test('la migración reconoce capital previo y actividad sin reinicializar los saldos', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mydesk-capital-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const histories = [
+    ["INSERT INTO business_capital (business_id, cash_cents, virtual_cents) VALUES (1, 0, 0)", true, 0, 0, true],
+    ["INSERT INTO business_capital (business_id, cash_cents, virtual_cents) VALUES (1, 725, 360)", true, 725, 360, true],
+    ["INSERT INTO cash_sessions (id, opening_cents) VALUES (1, 900)", true, 900, 0, false],
+    ["INSERT INTO sales (operation_key,type,debtor,note,subtotal_cents,discount_cents,surcharge_cents,total_cents) VALUES ('previo','debt','Prueba','',100,0,0,100)", true, 0, 0, false],
+    ['', false, 0, 0, false],
+  ]
+  for (const [index, [sql, initialized, physical, virtual, hasCapital]] of histories.entries()) {
+    const filename = join(dir, `capital-${index}.sqlite`)
+    const previous = openDatabase(filename, 13)
+    try {
+      previous.exec(`INSERT INTO business (id, name, category, theme, password_salt, password_hash)
+        VALUES (1, 'Prueba', 'Prueba', 'blue', zeroblob(16), zeroblob(64))`)
+      if (sql) previous.exec(sql)
+    } finally { previous.close() }
+    const latest = openDatabase(filename)
+    try {
+      const cash = createCashService(latest, createCashRepository(latest))
+      const snapshot = cash.getCash()
+      assert.equal(snapshot.initialized, initialized)
+      assert.deepEqual([snapshot.available.physical, snapshot.available.virtual], [physical, virtual])
+      assert.equal(Boolean(snapshot.capital), hasCapital)
+      if (initialized) {
+        assert.equal(cash.initializeCapital({ capitalMode: 'existing', capitalVirtual: '50' }).ok, true)
+        const after = cash.getCash()
+        assert.deepEqual(after.available, snapshot.available)
+        assert.deepEqual(after.active, snapshot.active)
+        assert.deepEqual(after.capital, snapshot.capital)
+      }
+      assert.deepEqual(latest.prepare('PRAGMA foreign_key_check').all(), [])
+    } finally { latest.close() }
+  }
+})
 
 test('bloquea stock insuficiente y confirma atomicamente un ticket mixto, incluso ante reintento', (t) => {
   const { db, sales, open, draft, inventory, itemId, cashService } = fixture(t)

@@ -7,6 +7,7 @@ import Settings from './Settings.jsx'
 import Cash from './Cash.jsx'
 import Sales from './Sales.jsx'
 import History from './History.jsx'
+import { presetPeriod } from './date-period.js'
 import './App.css'
 
 const Dashboard = lazy(() => import('./Dashboard.jsx'))
@@ -23,6 +24,13 @@ function Workspace({ business, onUpdateBusiness, onSignOut }) {
   const [page, setPage] = useState('home')
   const [newProductCategory, setNewProductCategory] = useState(null)
   const [historySale, setHistorySale] = useState(null)
+  const [periods, setPeriods] = useState(() => ({
+    home: presetPeriod('month'), history: presetPeriod('month'), cash: presetPeriod('today'),
+  }))
+
+  function setPeriod(page, period) {
+    setPeriods(previous => ({ ...previous, [page]: period }))
+  }
 
   function openNewProduct(categoryId = null) {
     setNewProductCategory(categoryId)
@@ -87,13 +95,14 @@ function Workspace({ business, onUpdateBusiness, onSignOut }) {
         </header>
         {page === 'inventory' && <Inventory onNewProduct={openNewProduct} />}
         {page === 'new-product' && <InventoryNewProduct categoryId={newProductCategory} onInventory={() => setPage('inventory')} />}
-        {page === 'cash' && <Cash preferredPayment={business.preferredPayment} />}
-        {page === 'sales' && <Sales preferredPayment={business.preferredPayment} onSaleConfirmed={openHistory} />}
-        {page === 'history' && <History key={historySale} saleId={historySale} preferredPayment={business.preferredPayment} />}
+        {page === 'cash' && <Cash preferredPayment={business.preferredPayment} period={periods.cash} onPeriodChange={period => setPeriod('cash', period)} />}
+        {page === 'sales' && <Sales businessName={business.name} preferredPayment={business.preferredPayment} onSaleConfirmed={openHistory} />}
+        {page === 'history' && <History key={historySale} saleId={historySale} businessName={business.name} preferredPayment={business.preferredPayment}
+          period={periods.history} onPeriodChange={period => setPeriod('history', period)} />}
         {page === 'settings' && <Settings business={business} onUpdate={onUpdateBusiness} onSignOut={onSignOut}
           onInventory={() => setPage('inventory')} />}
         {page === 'home' && (
-          <Suspense fallback={<p role="status">Cargando Inicio…</p>}><Dashboard /></Suspense>
+          <Suspense fallback={<p role="status">Cargando Inicio…</p>}><Dashboard period={periods.home} onPeriodChange={period => setPeriod('home', period)} /></Suspense>
         )}
       </main>
     </div>

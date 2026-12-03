@@ -4,7 +4,7 @@ import SalePayments from './SalePayments.jsx'
 import { money } from './commercial.js'
 import './Commercial.css'
 
-export default function History({ saleId, preferredPayment }) {
+export default function History({ saleId, preferredPayment, businessName, period, onPeriodChange }) {
   const [cash, setCash] = useState(null)
   const [cashError, setCashError] = useState(false)
   const [debt, setDebt] = useState(null)
@@ -28,7 +28,8 @@ export default function History({ saleId, preferredPayment }) {
       <h1>Historial</h1>
       {notice && <p role="status" className="inventory-notice">{notice}</p>}
       {cashError && <p role="alert" className="inventory-error">No se pudo consultar el estado de Caja.</p>}
-      <SaleHistory key={version} saleId={saleId} cashOpen={cashOpen} onPayment={setDebt} />
+      <SaleHistory version={version} saleId={saleId} cashOpen={cashOpen} onPayment={setDebt} businessName={businessName}
+        period={period} onPeriodChange={onPeriodChange} />
       {debt && <SalePayments debt={debt} cashOpen={cashOpen} preferredPayment={preferredPayment}
         onClose={() => setDebt(null)} onSubmit={result => {
           setDebt(null)

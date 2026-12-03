@@ -14,6 +14,8 @@ function createCashRepository(database) {
   const movements = database.prepare(`SELECT ${movementColumns} FROM cash_movements WHERE session_id = ? AND id < ? ORDER BY id DESC LIMIT 60`)
   const dayMovements = database.prepare(`SELECT ${movementColumns} FROM cash_movements
     WHERE created_at >= ? AND created_at < ? AND id < ? ORDER BY id DESC LIMIT 61`)
+  const periodSessions = database.prepare(`SELECT ${sessionColumns} FROM cash_sessions
+    WHERE opened_at < ? AND (closed_at IS NULL OR closed_at >= ?) AND id < ? ORDER BY id DESC LIMIT 31`)
   const close = database.prepare(`
     UPDATE cash_sessions SET closed_at = CURRENT_TIMESTAMP, expected_cents = ?, counted_cents = ?, closing_note = ?
     WHERE id = ? AND closed_at IS NULL RETURNING ${sessionColumns}
@@ -30,17 +32,20 @@ function createCashRepository(database) {
   `)
   const availableVirtual = database.prepare(`
     SELECT COALESCE(SUM(CASE WHEN method = 'transfer' THEN direction * amount_cents ELSE 0 END), 0) AS virtual,
+      COALESCE(SUM(CASE WHEN method = 'cash' THEN direction * amount_cents ELSE 0 END), 0) AS physicalNet,
       COALESCE(SUM(CASE WHEN method = 'card' AND direction = 1 THEN amount_cents ELSE 0 END), 0) AS unverifiedCardIncome
-    FROM cash_movements WHERE method <> 'cash'
+    FROM cash_movements
   `)
-  const sessionFlows = database.prepare(`
+  const auditNet = database.prepare('SELECT COALESCE(SUM(counted_cents - expected_cents), 0) AS delta FROM cash_sessions WHERE closed_at IS NOT NULL')
+  const flows = `
     SELECT
       COALESCE(SUM(CASE WHEN direction = 1 AND concept = 'sale_payment' THEN amount_cents END), 0) AS sales,
       COALESCE(SUM(CASE WHEN direction = 1 AND concept = 'debt_payment' THEN amount_cents END), 0) AS debtPayments,
       COALESCE(SUM(CASE WHEN direction = 1 AND concept NOT IN ('sale_payment', 'debt_payment') THEN amount_cents END), 0) AS otherIncome,
       COALESCE(SUM(CASE WHEN direction = -1 THEN amount_cents END), 0) AS expenses
-    FROM cash_movements WHERE session_id = ?
-  `)
+    FROM cash_movements`
+  const sessionFlows = database.prepare(flows + ' WHERE session_id = ?')
+  const periodFlows = database.prepare(flows + ' WHERE created_at >= ? AND created_at < ?')
   return {
     getActive: () => active.get(),
     getSession: (id) => sessionById.get(id),
@@ -48,6 +53,9 @@ function createCashRepository(database) {
     listMovements: (id, before) => movements.all(id, before),
     dayMovements: (start, end, before) => dayMovements.all(start, end, before),
     availableVirtual: () => availableVirtual.get(),
+    auditNet: () => auditNet.get().delta,
+    periodSessions: (start, end, before) => periodSessions.all(end, start, before),
+    periodFlows: (start, end) => periodFlows.get(start, end),
     sessionFlows: (id) => sessionFlows.get(id),
     close: (id, expected, counted, note) => close.get(expected, counted, note, id),
     open: (amount) => opening.get(amount),

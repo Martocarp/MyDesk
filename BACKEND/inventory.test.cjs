@@ -16,6 +16,8 @@ const { createDashboardService } = require('./dashboard-service.cjs')
 function fixture(t) {
   const db = openDatabase(':memory:')
   t.after(() => db.close())
+  db.exec(`INSERT INTO business (id, name, category, theme, password_salt, password_hash, cash_initialized)
+    VALUES (1, 'Prueba', 'Prueba', 'blue', zeroblob(16), zeroblob(64), 1)`)
   const repository = createInventoryRepository(db)
   const inventory = createInventoryService(repository)
   const categoryId = inventory.saveCategory({ name: 'Prueba' }).item.id

@@ -5,13 +5,13 @@
 | Campo | Estado |
 | --- | --- |
 | Rama activa | `feat/inventario-fase-2`. |
-| Tarea aprobada | Etapas B y C juntas, modales compartidos y rediseño de Caja con la referencia visual recibida. |
-| Implementado | Modal común, formularios de Caja y anulación en ventanas emergentes, vista separada de dinero total, virtual y efectivo, resumen de sesión y tabla paginada. |
-| Probado | `npm test` (22 pruebas), `npm run lint`, `npm run build` y recorrido en Electron con un perfil descartable a 660 × 520 y 1366 × 900, cambio de tema y reinicio. |
-| Aprobación | Etapas B y C pendientes de revisión del usuario. |
-| Pendientes | Caja usa los fondos registrados en MyDesk. Los cobros por tarjeta se muestran aparte porque falta información de liquidación. |
-| Próxima tarea | Revisar la vista de Caja y el flujo de sus modales en las dos resoluciones probadas. |
-| Razonamiento recomendado | **MEDIUM** por la verificación conjunta de interacción y saldos. |
+| Tarea aprobada | Mover la configuración del capital inicial al primer ingreso a Caja. |
+| Implementado | Alta habitual del negocio, modal de capital en Caja, validación de operaciones pendientes y migración del estado de los comercios con capital o actividad previa. |
+| Probado | `npm test` (28 pruebas), `npm run lint`, `npm run build` y recorrido en perfiles descartables en Electron a 660 × 520. |
+| Aprobación | Corrección pendiente de revisión del usuario. |
+| Pendientes | Caja sigue mostrando por separado los cobros por tarjeta sin liquidación verificable. Los tickets anteriores a la migración solo muestran marca si existe un dato histórico. |
+| Próxima tarea | Revisar el alta habitual y la confirmación de capital al entrar a Caja. |
+| Razonamiento recomendado | **MEDIUM** por la verificación conjunta de la interfaz y la persistencia de Caja. |
 | Último commit | `feat: corregir recuperación de acceso y renovar inventario`. |
 
 ## Módulos en revisión
@@ -36,4 +36,6 @@
 - La migración 11 conserva los IDs, costos y líneas de venta de una base anterior y mantiene las claves foráneas activas. La prueba en Electron comprobó que cancelar conserva el producto, que la baja definitiva lo retira de Inventario y de las nuevas ventas, y que al reiniciar se mantienen las bajas, los registros recreados y las ventas anteriores.
 - La migración 12 conserva los importes de ventas anteriores con recargo manual. En Electron se verificaron las tasas del 0 %, 1,5 % y 5 %, el rechazo de duplicados y tasas negativas, la compra completa y el pago mixto. Después de editar la forma al 10 % y reiniciar, ambos cobros anteriores seguían mostrando el 5 %.
 - En Caja se verificaron la apertura, los errores de validación, el descarte de cambios, el foco al cerrar, ingresos y egresos, cobros de ventas y deudas, el arqueo con diferencia, la consulta de movimientos y sesiones, la ocultación de importes y la persistencia tras reiniciar. Se verificó por separado que la paginación de la jornada no duplica movimientos de distintas sesiones.
+- La migración 13 agrega capital inicial, documentos de ventas y marca histórica. En Electron se verificó capital de $150,00, apertura por $20,00 sin duplicar fondos, venta mixta por $231,25 con descuento y recargo, un PDF durante la venta y una imagen incorporada después. Se combinaron filtros de cliente, ticket, estado y forma de pago. Se consultó el mes anterior desde Caja con el dinero disponible en $381,25 antes y después de reiniciar.
+- La migración 14 incorpora el estado de configuración de Caja. Las pruebas verificaron la detección de capital previo y de actividad histórica, la reversión de un fallo al guardar y el rechazo de operaciones antes de configurar. En Electron se confirmó que aplazar el modal hace que vuelva al regresar a Caja, que ambos caminos guardan un único registro y que la apertura, el cierre y el reinicio conservan los saldos.
 - Para revisar visualmente, iniciar con `npm run dev -- "--user-data-dir=$perfilPrueba"`, usando una ruta temporal nueva. Repetir la apertura con el mismo perfil para comprobar persistencia. Revisar los cinco módulos a 1366 × 768, 1920 × 1080 y con una ventana reducida.

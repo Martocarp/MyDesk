@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { methods, money, quantity, timestamp } from './commercial.js'
+import DateFilter from './DateFilter.jsx'
 import './Commercial.css'
 import './Dashboard.css'
 
@@ -13,13 +14,6 @@ function paymentChartRows(rows) {
     amounts.set(name, (amounts.get(name) ?? 0) + row.amount)
   }
   return [...amounts].map(([name, amount]) => ({ name, amount }))
-}
-const localDate = (date) => [
-  date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0'),
-].join('-')
-const monthRange = () => {
-  const now = new Date()
-  return { from: localDate(new Date(now.getFullYear(), now.getMonth(), 1)), to: localDate(now) }
 }
 const displayDay = (day) => day.split('-').reverse().join('/')
 const shortDay = (day) => day.slice(5).split('-').reverse().join('/')
@@ -88,8 +82,7 @@ function AlertList({ title, rows, detail }) {
   )
 }
 
-export default function Dashboard() {
-  const [period, setPeriod] = useState(monthRange)
+export default function Dashboard({ period, onPeriodChange }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -111,7 +104,7 @@ export default function Dashboard() {
     setData(null)
     setError('')
     setNotice('')
-    setPeriod(next)
+    onPeriodChange(next)
   }
 
   async function exportPdf() {
@@ -145,19 +138,10 @@ export default function Dashboard() {
         <h2>Informe comercial</h2>
         <p>Período {displayDay(period.from)} al {displayDay(period.to)} · Generado {exportDate}</p>
       </div>
-      <form className="commercial-panel report-filter" onSubmit={event => {
-        event.preventDefault()
-        const form = new FormData(event.currentTarget)
-        filter({ from: form.get('from'), to: form.get('to') })
-      }} key={`${period.from}:${period.to}`}>
-        <label className="inventory-field">Desde<input type="date" name="from" defaultValue={period.from} required /></label>
-        <label className="inventory-field">Hasta<input type="date" name="to" defaultValue={period.to} required /></label>
-        <div className="commercial-actions">
-          <button className="inventory-secondary" type="button" onClick={() => filter(monthRange())}>Mes actual</button>
-          <button className="inventory-secondary" type="submit">Aplicar fechas</button>
-          <button className="primary-button" type="button" disabled={exporting || !data} onClick={exportPdf}>Exportar PDF</button>
-        </div>
-      </form>
+      <div className="commercial-panel commercial-actions report-filter">
+        <DateFilter period={period} onChange={filter} initialPreset="month" />
+        <button className="primary-button" type="button" disabled={exporting || !data} onClick={exportPdf}>Exportar PDF</button>
+      </div>
       {error && <p className="inventory-error report-feedback" role="alert">{error}</p>}
       {notice && <p className="inventory-notice report-feedback" role="status">{notice}</p>}
       {!data && (error
