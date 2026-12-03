@@ -5,13 +5,13 @@ const saleColumns = `
 `
 const catalogColumns = `
   i.id, i.product_id AS productId, i.sku, i.barcode, i.value_one AS valueOne, i.value_two AS valueTwo,
-  i.price_cents AS price, i.cost_cents AS cost, i.stock_units AS stock, p.name, c.name AS category,
+  i.price_cents AS price, i.cost_cents AS cost, i.stock_units AS stock, COALESCE(i.name, p.name) AS name, c.name AS category,
   m.fractional, (i.active AND p.active AND c.active) AS active
 `
 const catalogJoins = `
   FROM inventory_items i JOIN inventory_products p ON p.id = i.product_id
-  JOIN inventory_categories c ON c.id = p.category_id
-  JOIN inventory_measures m ON m.id = p.measure_id
+  JOIN inventory_categories c ON c.id = COALESCE(i.category_id, p.category_id)
+  JOIN inventory_measures m ON m.id = COALESCE(i.measure_id, p.measure_id)
 `
 
 function createSalesRepository(database) {

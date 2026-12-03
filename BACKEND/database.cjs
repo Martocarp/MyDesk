@@ -63,6 +63,31 @@ const migrations = [
   ALTER TABLE business ADD COLUMN recovery_pending INTEGER NOT NULL DEFAULT 1 CHECK (recovery_pending IN (0, 1));
   ALTER TABLE business ADD COLUMN recovery_failures INTEGER NOT NULL DEFAULT 0 CHECK (recovery_failures BETWEEN 0 AND 4);
   ALTER TABLE business ADD COLUMN recovery_retry_after INTEGER NOT NULL DEFAULT 0 CHECK (recovery_retry_after >= 0)`,
+  `ALTER TABLE inventory_products ADD COLUMN variant_defaults TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(variant_defaults));
+  ALTER TABLE inventory_items ADD COLUMN name TEXT CHECK (length(name) BETWEEN 1 AND 120);
+  ALTER TABLE inventory_items ADD COLUMN brand TEXT CHECK (length(brand) <= 80);
+  ALTER TABLE inventory_items ADD COLUMN category_id INTEGER REFERENCES inventory_categories(id);
+  ALTER TABLE inventory_items ADD COLUMN measure_id INTEGER REFERENCES inventory_measures(id);
+  ALTER TABLE inventory_items ADD COLUMN retired INTEGER NOT NULL DEFAULT 0 CHECK (retired IN (0, 1) AND (retired = 0 OR active = 0));
+  CREATE INDEX inventory_items_category ON inventory_items(category_id) WHERE category_id IS NOT NULL;
+  CREATE INDEX sale_lines_inventory_item ON sale_lines(item_id);
+  CREATE TABLE inventory_ids (
+    entity TEXT PRIMARY KEY,
+    last_id INTEGER NOT NULL
+  ) STRICT;
+  INSERT INTO inventory_ids VALUES
+    ('category', (SELECT COALESCE(MAX(id), 0) FROM inventory_categories)),
+    ('product', (SELECT COALESCE(MAX(id), 0) FROM inventory_products)),
+    ('item', (SELECT COALESCE(MAX(id), 0) FROM inventory_items))`,
+  `CREATE TABLE inventory_formats (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 40),
+    name_key TEXT NOT NULL UNIQUE
+  ) STRICT;
+  INSERT INTO inventory_formats (name, name_key) VALUES ('UNITARIO', 'unitario');
+  ALTER TABLE inventory_items ADD COLUMN format_id INTEGER REFERENCES inventory_formats(id);
+  ALTER TABLE inventory_items ADD COLUMN format_reference INTEGER
+    CHECK (format_reference IS NULL OR (format_reference BETWEEN 1 AND 9999999999999 AND format_id IS NOT NULL))`,
 ]
 
 function transaction(database, action, writable = true) {

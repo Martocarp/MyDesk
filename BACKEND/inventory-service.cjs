@@ -1,31 +1,30 @@
+const { randomBytes } = require('node:crypto')
 const { validate, readText, readDecimal, readId, ValidationError } = require('./validation.cjs')
 const { operationKey } = require('./commercial-values.cjs')
 
-const key = (value) => value.toLocaleLowerCase('es')
+const key = (value) => value.normalize('NFC').toLocaleLowerCase('es')
 const MAX_STOCK = 9999999999999
 const MAX_MONEY = 999999999999
 
 function itemView(item) {
-  const { costCents, priceCents, stockUnits, minimumUnits, ...details } = item
+  const { costCents, priceCents, stockUnits, minimumUnits, formatReference, ...details } = item
   return {
     ...details, active: Boolean(item.active), cost: costCents / 100, price: priceCents / 100,
     stock: stockUnits / 1000, minimumStock: minimumUnits / 1000,
+    formatReference: formatReference === null ? null : formatReference / 1000,
     margin: priceCents ? (priceCents - costCents) * 100 / priceCents : null,
   }
 }
 
 function productView(product, items) {
-  const variants = items.map(itemView)
-  const simple = product.attributeOne ? {} : variants[0]
-  return { ...simple, ...product, active: Boolean(product.active), items: variants }
+  const entries = items.map(itemView)
+  const simple = product.attributeOne ? {} : entries[0]
+  return { ...simple, ...product, active: Boolean(product.active), items: entries }
 }
 
 const conflicts = {
-  'inventory_categories.name_key': { message: 'Ya existe una categoría con ese nombre.', field: 'name' },
-  'inventory_measures.name': { message: 'Ya existe una unidad con ese nombre.', field: 'name' },
-  'inventory_items.sku_key': { message: 'El SKU ya pertenece a otro producto o variante.', field: 'sku' },
-  'inventory_items.barcode': { message: 'El código de barras ya pertenece a otro producto o variante.', field: 'barcode' },
-  'inventory_items.product_id, inventory_items.variant_key': { message: 'Hay una combinación de variantes duplicada.' },
+  'inventory_categories.name_key': { message: 'Ya existe una categoría con ese nombre.', field: 'categoryId' },
+  'inventory_items.sku_key': { message: 'El código ya pertenece a otro producto.', field: 'sku' },
 }
 
 function save(action) {
@@ -69,109 +68,123 @@ function readPrice(input, costCents) {
 
 function createInventoryService(repository) {
   function list() {
-    const { categories, measures, products, items } = repository.list()
+    const { categories, formats, products, items } = repository.list()
     const groups = new Map(products.map(({ id }) => [id, []]))
     for (const item of items) groups.get(item.productId).push(item)
-    return { categories, measures, products: products.map((product) => productView(product, groups.get(product.id))) }
+    return { categories, formats, products: products.map((product) => productView(product, groups.get(product.id))) }
   }
 
-  function saveMeasure(input) {
-    return save(() => {
-      const name = readText(input?.name, 'name', 'la unidad de medida', 40)
-      return repository.addMeasure(name, Number(input.fractional === true))
-    })
+  function addCategory(value, field) {
+    const name = readText(value, field, 'el nombre de la categoría', 100)
+    return repository.addCategory(name, key(name))
   }
 
   function saveCategory(input) {
-    return save(() => {
-      const name = readText(input?.name, 'name', 'el nombre', 100)
-      if (input.id === undefined) return repository.addCategory(name, key(name))
-      return repository.transaction(() => {
-        const id = readId(input.id, undefined, 'La categoría seleccionada no es válida.')
-        const category = repository.findCategory(id)
-        validate(category, 'La categoría ya no está disponible.')
-        const active = input.active === undefined ? category.active : Number(input.active === true)
-        validate(active || !repository.hasActiveProducts(id), 'Mové o desactivá sus productos activos antes de desactivar la categoría.')
-        return repository.renameCategory(id, name, key(name), active)
-      })
-    })
+    return save(() => repository.transaction(() => {
+      if (input?.id === undefined) return addCategory(input?.name, 'name')
+      const name = readText(input.name, 'name', 'el nombre', 100)
+      const id = readId(input.id, undefined, 'La categoría seleccionada no es válida.')
+      const category = repository.findCategory(id)
+      validate(category, 'La categoría ya no está disponible.')
+      const active = input.active === undefined ? category.active : Number(input.active === true)
+      validate(active || !repository.hasActiveProducts(id), 'Mové o desactivá sus productos activos antes de desactivar la categoría.')
+      return repository.renameCategory(id, name, key(name), active)
+    }))
   }
 
-  function saveItem(input, product, measure, previous) {
-    validate(input && typeof input === 'object', 'La variante no es válida.')
-    const valueOne = product.attributeOne ? readText(input.valueOne, 'valueOne', 'el primer valor de variante', 40) : ''
-    const valueTwo = product.attributeTwo ? readText(input.valueTwo, 'valueTwo', 'el segundo valor de variante', 40) : ''
-    const sku = readText(input.sku, 'sku', 'el SKU', 64)
-    const costCents = readDecimal(input.cost, 'cost', 'el costo', 2)
-    const item = {
-      productId: product.id, valueOne, valueTwo, variantKey: JSON.stringify([key(valueOne), key(valueTwo)]),
-      sku, skuKey: key(sku), barcode: readText(input.barcode ?? '', 'barcode', 'el código de barras', 64, false) || null,
-      costCents, priceCents: readPrice(input, costCents),
-      stockUnits: readStock(input.stock, 'stock', 'el stock', measure.fractional),
-      minimumUnits: readStock(input.minimumStock, 'minimumStock', 'el stock mínimo', measure.fractional),
-      active: Number(input.active !== false),
+  function generateSku() {
+    let sku
+    do {
+      sku = 'SKU-' + randomBytes(6).toString('hex').toUpperCase()
+    } while (repository.hasSku(key(sku)))
+    return sku
+  }
+
+  function readFormat(input, previous) {
+    let formatId = input.formatId === undefined ? previous?.formatId ?? null : input.formatId
+    if (input.formatName !== undefined) {
+      const name = readText(input.formatName, 'formatName', 'el nombre del formato', 40)
+        .replace(/\s+/gu, ' ').toLocaleUpperCase('es')
+      validate(name.length <= 40, 'Usá hasta 40 caracteres para el formato.', 'formatName')
+      formatId = repository.getOrCreateFormat(name, key(name)).id
     }
-    if (!previous) {
-      const created = repository.addItem(item)
-      repository.recordMovement('initial', null, created, 'Alta de inventario')
-      return
+    if (formatId !== null) {
+      validate(repository.findFormat(readId(formatId, 'formatId', 'Elegí un formato válido.')),
+        'El formato ya no está disponible.', 'formatId')
     }
-    const changed = previous.costCents !== item.costCents || previous.stockUnits !== item.stockUnits
-    const reason = changed ? readText(input.reason ?? '', 'reason', 'el motivo del ajuste', 250) : null
-    const updated = repository.updateItem(previous.id, item)
-    if (changed) repository.recordMovement('adjustment', previous, updated, reason)
+    const reference = input.formatReference
+    const formatReference = reference === undefined ? previous?.formatReference ?? null
+      : reference === '' ? null : readDecimal(reference, 'formatReference', 'la referencia del formato', 3)
+    validate(formatReference === null || (formatId && formatReference > 0),
+      'Elegí un formato e ingresá una referencia mayor a cero.', 'formatReference')
+    return { formatId, formatReference }
+  }
+
+  function findProductForWrite(input) {
+    const id = readId(input.id, undefined, 'Elegí un producto válido.')
+    const product = repository.findProduct(id)
+    validate(product && product.revision === input.revision,
+      'El producto cambió. Actualizá Inventario y volvé a intentar.')
+    return product
   }
 
   function saveProduct(input) {
     return save(() => repository.transaction(() => {
-      const categoryId = readId(input?.categoryId, 'categoryId', 'Elegí una categoría.')
-      const previous = input.id === undefined ? null : repository.findProduct(readId(input.id, undefined, 'El producto no es válido.'))
-      validate(input.id === undefined || previous, 'El producto ya no está disponible.')
-      validate(!previous || previous.revision === input.revision, 'Este producto cambió. Volvé a Inventario y abrilo de nuevo para editarlo.')
-      const measure = repository.findMeasure(readId(input.measureId ?? previous?.measureId ?? 2,
-        'measureId', 'Elegí una unidad de medida.'))
-      validate(measure, 'La unidad de medida ya no está disponible.', 'measureId')
-      const productInput = {
-        categoryId, measureId: measure.id, name: readText(input.name, 'name', 'el nombre', 120),
-        description: readText(input.description ?? '', 'description', 'la descripción', 1000, false),
-        brand: readText(input.brand ?? '', 'brand', 'la marca', 80, false),
-        attributeOne: readText(input.attributeOne ?? '', 'attributeOne', 'el nombre del primer atributo', 40, false),
-        attributeTwo: readText(input.attributeTwo ?? '', 'attributeTwo', 'el nombre del segundo atributo', 40, false),
-        active: Number(input.active ?? Boolean(previous?.active ?? 1)),
+      validate(input && typeof input === 'object', 'El producto no es válido.')
+      validate(!input.variable && !input.attributeOne && !input.attributeTwo && input.items === undefined,
+      'Registrá cada presentación como un producto independiente.')
+      const previous = input.id === undefined ? null : findProductForWrite(input)
+      const requestedItemId = input.itemId
+      const old = requestedItemId === undefined ? previous && repository.findItems(previous.id)[0]
+        : repository.findItem(readId(requestedItemId, undefined, 'Elegí un producto válido.'))
+      validate(!previous ? !old : old?.productId === previous.id && !old.retired &&
+        (!previous.attributeOne || requestedItemId !== undefined), 'Este producto no se puede editar.')
+      const legacy = Boolean(previous?.attributeOne)
+      const active = Number(input.active ?? Boolean(previous?.active ?? 1))
+      validate(active === 0 || active === 1, 'El estado del producto no es válido.')
+      const category = input.categoryName === undefined
+        ? repository.findCategory(readId(input.categoryId, 'categoryId', 'Elegí una categoría.'))
+        : addCategory(input.categoryName, 'categoryName')
+      validate(category && (category.active || !(active && (old?.active ?? true))), 'Elegí una categoría activa.', 'categoryId')
+      const previousMeasureId = old?.measureId ?? previous?.measureId
+      const measure = repository.findMeasure(readId(input.measureId ?? previousMeasureId ?? 2,
+        'stock', 'La unidad de stock no es válida.'))
+      validate(measure, 'La unidad de stock ya no está disponible.', 'stock')
+      if (old?.stockUnits && measure.id !== previousMeasureId) {
+        validate(measure.fractional === repository.findMeasure(previousMeasureId).fractional,
+          'El stock debe quedar en cero antes de cambiar el tipo de cantidad.', 'stock')
       }
-      validate(productInput.active === 0 || productInput.active === 1, 'El estado del producto no es válido.')
-      const category = repository.findCategory(categoryId)
-      validate(category && (category.active || !productInput.active), 'Elegí una categoría activa.', 'categoryId')
-      validate(!productInput.attributeTwo || (productInput.attributeOne && key(productInput.attributeOne) !== key(productInput.attributeTwo)),
-        'Asigná nombres distintos a los atributos.', 'attributeTwo')
-      const oldItems = previous ? repository.findItems(previous.id) : []
-      const drafts = input.items ?? [{ ...input, id: oldItems[0]?.id, active: true }]
-      validate(Array.isArray(drafts) && drafts.length >= 1 && drafts.length <= 100, 'Cargá entre 1 y 100 variantes.')
-      validate(productInput.attributeOne || drafts.length === 1, 'Un producto simple tiene un solo SKU.')
-      if (previous && Boolean(previous.attributeOne) !== Boolean(productInput.attributeOne)) {
-        validate(oldItems.every(item => item.stockUnits === 0), 'El stock debe quedar en cero antes de cambiar el tipo de producto.')
+      const name = readText(input.name, 'name', 'el nombre', 120)
+      const previousBrand = old?.brand ?? previous?.brand ?? ''
+      const brand = input.brand === undefined ? previousBrand : readText(input.brand, 'brand', 'la marca', 80, false)
+      const fields = { categoryId: category.id, measureId: measure.id, name, brand, active }
+      const sku = readText(input.sku ?? '', 'sku', 'el código', 64, false) || old?.sku || generateSku()
+      const costCents = readDecimal(input.cost ?? '0', 'cost', 'el costo', 2)
+      const stockUnits = readStock(input.stock ?? '0', 'stock', 'el stock', measure.fractional)
+      const changed = old && (old.costCents !== costCents || old.stockUnits !== stockUnits)
+      const reason = changed ? readText(input.reason ?? '', 'reason', 'el motivo del ajuste', 250) : null
+      const item = {
+        sku, skuKey: key(sku), costCents, stockUnits,
+        priceCents: readPrice({ ...input, price: input.price ?? '0' }, costCents),
+        minimumUnits: readStock(input.minimumStock ?? '0', 'minimumStock', 'el stock mínimo', measure.fractional),
+        name: legacy ? (name === (old.name ?? previous.name) ? old.name : name) : old?.name ?? null,
+        brand: legacy && brand !== previousBrand ? brand : old?.brand ?? null,
+        categoryId: legacy && category.id !== previous.categoryId ? category.id : null,
+        measureId: legacy && measure.id !== previous.measureId ? measure.id : null,
+        ...readFormat(input, old),
       }
-      if (previous && previous.measureId !== measure.id) {
-        const oldMeasure = repository.findMeasure(previous.measureId)
-        validate(oldMeasure.fractional === measure.fractional || oldItems.every(item => item.stockUnits === 0),
-          'El stock debe quedar en cero antes de cambiar el tipo de cantidad.', 'measureId')
-      }
-      const byId = new Map(oldItems.map(item => [item.id, item]))
-      const product = previous ? repository.updateProduct(previous.id, productInput) : repository.addProduct(productInput)
-      for (const draft of drafts) {
-        const old = draft?.id === undefined ? null : byId.get(draft.id)
-        validate(draft?.id === undefined || old, 'La variante no pertenece al producto o está repetida.')
-        saveItem(draft, product, measure, old)
-        if (old) byId.delete(old.id)
-      }
-      validate(byId.size === 0, 'Conservá las variantes existentes. Podés desactivarlas desde su formulario.')
-      return productView(product, repository.findItems(product.id))
+      const product = previous ? (legacy ? previous : repository.updateProduct(previous.id, fields)) : repository.addProduct(fields)
+      const savedItem = old ? repository.updateItem(old.id, item) : repository.addItem({ ...item, productId: product.id })
+      if (legacy) repository.bumpProduct(product.id)
+      if (changed) repository.recordMovement('adjustment', old, savedItem, reason)
+      if (!old && savedItem.stockUnits) repository.recordMovement('initial', null, savedItem, 'Alta de inventario')
+      return productView(legacy ? repository.findProduct(product.id) : product, repository.findItems(product.id))
     }))
   }
 
   function restock(input) {
     return save(() => repository.transaction(() => {
-      const itemId = readId(input?.itemId, undefined, 'Elegí un producto o variante.')
+      const itemId = readId(input?.itemId, undefined, 'Elegí un producto.')
       const reference = operationKey(input.operationKey)
       const item = repository.findItem(itemId)
       const product = item && repository.findProduct(item.productId)
@@ -180,8 +193,10 @@ function createInventoryService(repository) {
         validate(existing.itemId === itemId, 'El identificador de la operación ya se usó.')
         return productView(product, repository.findItems(product.id))
       }
-      validate(product?.active && item.active, 'Elegí un producto o variante activa.')
-      const measure = repository.findMeasure(product.measureId)
+      validate(product?.active && item.active, 'Elegí un producto activo.')
+      const category = repository.findCategory(item.categoryId ?? product.categoryId)
+      validate(category?.active, 'Elegí un producto activo.')
+      const measure = repository.findMeasure(item.measureId ?? product.measureId)
       const quantity = readStock(input.quantity, 'quantity', 'la cantidad ingresada', measure.fractional)
       const stock = item.stockUnits + quantity
       validate(quantity > 0 && stock <= MAX_STOCK, 'Ingresá una cantidad positiva dentro del límite de stock.', 'quantity')
@@ -195,12 +210,55 @@ function createInventoryService(repository) {
 
   function history(input) {
     return save(() => repository.history(
-      readId(input?.itemId, undefined, 'Elegí un producto o variante.'),
+      readId(input?.itemId, undefined, 'Elegí un producto.'),
       readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, 'La página seleccionada no es válida.'),
     ))
   }
 
-  return { list, saveCategory, saveProduct, saveMeasure, restock, history }
+  const historyBlocksDeletion = {
+    ok: false, retirementRequired: true,
+    message: 'Este producto tiene historial. Podés retirarlo del inventario activo y conservar sus registros.',
+  }
+
+  function deleteProduct(input) {
+    try {
+      const result = save(() => repository.transaction(() => {
+        validate(input, 'Elegí un producto válido.')
+        const product = findProductForWrite(input)
+        const items = repository.findItems(product.id)
+        const item = input.itemId === undefined && !product.attributeOne ? items[0]
+          : items.find(entry => entry.id === input.itemId)
+        validate(item, 'El producto ya no está disponible.')
+        const retire = input.retire === true
+        if (!retire && repository.hasItemHistory(item.id)) return historyBlocksDeletion
+        if (items.length === 1) {
+          repository.removeProduct(product.id, retire)
+        } else {
+          repository.removeItem(item, retire)
+        }
+      }))
+      return result.item === historyBlocksDeletion ? historyBlocksDeletion : result
+    } catch (error) {
+      if (error.errcode === 787 && input?.retire !== true) return historyBlocksDeletion
+      throw error
+    }
+  }
+
+  function deleteCategory(input) {
+    return save(() => repository.transaction(() => {
+      const id = readId(input?.id, undefined, 'Elegí una categoría válida.')
+      const category = repository.findCategory(id)
+      const products = repository.categoryProducts(id)
+      const confirmedIds = new Set(Array.isArray(input.productIds) ? input.productIds : [])
+      validate(category && category.name === input.name && Array.isArray(input.productIds) && confirmedIds.size === products.length &&
+        products.every(product => confirmedIds.has(product.id)),
+      'La categoría o sus productos cambiaron. Actualizá Inventario y volvé a intentar.')
+      for (const product of products) repository.removeProduct(product.id, repository.hasProductStockOrHistory(product.id))
+      repository.removeCategory(id)
+    }))
+  }
+
+  return { list, options: repository.options, saveCategory, saveProduct, restock, history, deleteProduct, deleteCategory }
 }
 
 module.exports = { createInventoryService }

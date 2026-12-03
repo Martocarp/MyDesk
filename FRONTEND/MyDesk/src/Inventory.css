@@ -47,6 +47,7 @@
 
 .inventory-search {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
   gap: 8px;
   margin: 24px 0 18px;
@@ -57,6 +58,7 @@
   min-width: 0;
   max-width: 420px;
 }
+.inventory-search .inventory-filter { flex: 0 1 140px; }
 
 .inventory-search .inventory-quiet { min-height: 42px; }
 
@@ -171,6 +173,18 @@
   font-weight: 700;
 }
 
+.inventory-inactive {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 3px 7px;
+  border: 1px solid #eac36b;
+  border-radius: 6px;
+  color: #704500;
+  background: #fff2ce;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .inventory-group-empty {
   display: flex;
   flex-wrap: wrap;
@@ -280,12 +294,35 @@ body:has(.inventory-dialog[open]) { overflow: hidden; }
 .inventory-field-wide { grid-column: 1 / -1; }
 
 .inventory-check { display: flex; align-items: center; gap: 7px; font-size: 14px; }
-.inventory-variant { margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
-.inventory-variant legend { padding: 0 5px; color: var(--muted); font-size: 13px; }
+.inventory-remove { color: #a4212d; }
+.inventory-quiet.inventory-remove:hover:enabled { background: #fceff0; }
+.inventory-help { color: var(--muted); font-size: 12px; margin: 0; }
+.inventory-new-card {
+  width: min(100%, 700px);
+  margin-top: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+.inventory-new-card > .inventory-notice { margin: 18px 24px 12px; }
+.inventory-new-card > .inventory-actions { padding: 0 24px 18px; }
+.inventory-confirm { width: min(460px, calc(100% - 32px)); }
+.inventory-confirm p { margin: 0 0 10px; }
+.inventory-confirm p:last-child { margin-bottom: 0; }
+.inventory-danger {
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  background: #a4212d;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.inventory-danger:hover:enabled { background: #851923; }
 .inventory-meta { margin: 5px 0 0; color: var(--muted); font-size: 14px; }
-.inventory-measures { margin-top: 18px; color: var(--muted); font-size: 14px; }
-.inventory-measures summary { cursor: pointer; }
-.inventory-measures li { margin-bottom: 4px; }
 .inventory-movements { margin: 0 0 12px; padding: 0; list-style: none; }
 .inventory-movements li { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .inventory-movements time { margin-left: 12px; color: var(--muted); font-size: 13px; }

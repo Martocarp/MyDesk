@@ -105,6 +105,7 @@
 }
 
 .dock-settings-label { font-size: 10px; }
+.dock-new-product-label { max-width: 56px; text-align: center; line-height: 1.1; }
 
 .main-content {
   padding: clamp(24px, 4vw, 48px);

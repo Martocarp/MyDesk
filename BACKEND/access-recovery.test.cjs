@@ -42,13 +42,18 @@ test('limita intentos persistidos y descarta verificaciones vencidas o cancelada
   const now = () => time
   let recovery = createRecovery(db, now)
   const incorrect = code[0] === 'A' ? 'B' + code.slice(1) : 'A' + code.slice(1)
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  // Un intento ya iniciado cuenta aunque se recargue la pantalla durante scrypt.
+  assert.match((await recovery.verify(incorrect, () => false)).message, /incorrecto/)
+  assert.equal(db.prepare('SELECT recovery_failures FROM business').get().recovery_failures, 1)
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     assert.match((await recovery.verify(incorrect, current)).message, /incorrecto/)
   }
   assert.match((await recovery.verify(incorrect, current)).message, /Demasiados/)
   recovery = createRecovery(db, now)
   assert.match((await recovery.verify(code, current)).message, /Demasiados/)
   time += 5 * 60 * 1000
+  assert.match((await recovery.verify(code, () => false)).message, /Volvé a verificar/)
+  assert.equal((await recovery.reset('Clave nueva', current)).ok, false)
   assert.equal((await recovery.verify(code, current)).ok, true)
   recovery.cancel()
   assert.equal((await recovery.reset('Clave nueva', current)).ok, false)

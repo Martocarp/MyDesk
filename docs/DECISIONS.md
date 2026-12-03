@@ -19,7 +19,11 @@ Alcance confirmado por el usuario. El estado de implementación se registra en [
 ## Inventario
 
 - Categorías desplegables con búsqueda global por nombre, SKU, código de barras y variantes, independientemente de las categorías abiertas.
-- Productos simples o con hasta dos atributos de variantes. Stock, precio y costo por variante. Cantidades enteras o fraccionadas según el producto, stock mínimo y un formulario único de edición.
+- Cada presentación nueva se registra como un producto independiente desde **Nuevo producto**. El mismo formulario se usa para editar desde Inventario. Las variantes ya guardadas se muestran como registros individuales y conservan su identidad interna, sus cantidades y su historial.
+- El código puede ingresarse manualmente. Si queda vacío, MyDesk genera un código interno único. Los códigos de barras existentes siguen disponibles para búsqueda y ventas.
+- La marca es opcional y se puede buscar desde Inventario.
+- Los formatos son reutilizables y se identifican por su nombre normalizado. La referencia opcional admite hasta tres decimales y describe la presentación. El stock, su precisión y los importes se gestionan por separado.
+- Una eliminación individual solo borra físicamente productos sin ventas ni movimientos asociados. Si existe historial, MyDesk ofrece un retiro explícito en una segunda confirmación. Una eliminación de categoría conserva inactivos los registros con stock o historial y borra los registros vacíos que carecen de ambos.
 - Precio y margen editables en ambos sentidos. El margen se calcula sobre el precio de venta. Si cambia el costo de adquisición, se conserva el precio de venta y se recalcula el margen. El costo de existencias se calcula por promedio ponderado y los costos históricos de ventas se conservan.
 - Ajustes de stock o costo con motivo obligatorio y reposiciones manuales con cantidad, costo y motivo. Historial de movimientos. Se bloquean las ventas con stock insuficiente.
 

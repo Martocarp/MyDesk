@@ -57,9 +57,9 @@ export default function RecoveryScreen({ screen, onContinue, onVerified, onReset
         <header className="access-header">
           <span className="access-brand">MyDesk</span>
           <h1 id="access-heading">{titles[view]}</h1>
-          {view === 'verify-recovery' && <p>Ingresá el código de 8 caracteres tal como lo guardaste.</p>}
+          {view === 'verify-recovery' && <p>Ingresá el código de 8 caracteres respetando mayúsculas y minúsculas.</p>}
           {view === 'reset-password' && <p>Ingresá y confirmá la nueva contraseña de acceso.</p>}
-          {view === 'recovery-contact' && <p>Podés solicitar asistencia para recuperar el acceso a MyDesk.</p>}
+          {view === 'recovery-contact' && <p>El correo abre un borrador para solicitar asistencia al desarrollador.</p>}
         </header>
 
         {view === 'recovery-code' && (
@@ -82,7 +82,7 @@ export default function RecoveryScreen({ screen, onContinue, onVerified, onReset
             {feedbackMessage}
             <div className="access-actions">
               <button className="primary-button" type="button" disabled={!confirmed || busy} onClick={() => run(onContinue)}>
-                Continuar a MyDesk
+                Continuar
               </button>
             </div>
           </>
@@ -94,7 +94,7 @@ export default function RecoveryScreen({ screen, onContinue, onVerified, onReset
               {view === 'verify-recovery' ? (
                 <label className="access-field">
                   Código de recuperación
-                  <input name="code" maxLength={8} required autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false} />
+                  <input name="code" required autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false} />
                 </label>
               ) : (
                 <>

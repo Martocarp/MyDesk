@@ -28,7 +28,7 @@ function createDashboardRepository(database) {
     SELECT id, name FROM inventory_products WHERE active = 1 ORDER BY name COLLATE NOCASE, id
   `)
   const alerts = database.prepare(`
-    SELECT i.id, i.sku, p.name, i.value_one AS valueOne, i.value_two AS valueTwo, i.stock_units AS stock,
+    SELECT i.id, i.sku, COALESCE(i.name, p.name) AS name, i.value_one AS valueOne, i.value_two AS valueTwo, i.stock_units AS stock,
       i.minimum_units AS minimum, i.cost_updated_at AS costUpdatedAt,
       (i.stock_units <= i.minimum_units) AS low, (i.cost_updated_at IS NULL OR i.cost_updated_at <= datetime('now', '-7 days')) AS stale
     FROM inventory_items i JOIN inventory_products p ON p.id = i.product_id

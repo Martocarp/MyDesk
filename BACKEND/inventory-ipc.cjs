@@ -6,9 +6,11 @@ function registerInventoryIpc(database, assertInventoryAccess) {
   const inventory = createInventoryService(createInventoryRepository(database))
   const handlers = {
     'inventory:list': inventory.list,
+    'inventory:options': inventory.options,
     'inventory:save-category': inventory.saveCategory,
     'inventory:save-product': inventory.saveProduct,
-    'inventory:save-measure': inventory.saveMeasure,
+    'inventory:delete-product': inventory.deleteProduct,
+    'inventory:delete-category': inventory.deleteCategory,
     'inventory:restock': inventory.restock,
     'inventory:history': inventory.history,
   }

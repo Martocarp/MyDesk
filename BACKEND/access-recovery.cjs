@@ -45,11 +45,11 @@ function createRecovery(database, now = Date.now) {
     if (!saved?.recovery_hash) return failure('El código es incorrecto o este comercio todavía no tiene uno configurado.')
     const passwordHash = credentials.get().password_hash
     const valid = await matchesSecret(code, saved.recovery_salt, saved.recovery_hash)
-    if (!current()) return failure(invalidGrant)
     if (!valid) {
       const result = recordFailure.get(now() + duration, saved.recovery_hash)
       return failure(result?.recovery_retry_after ? waitMessage : 'El código de recuperación es incorrecto.')
     }
+    if (!current()) return failure(invalidGrant)
     grant = { code, passwordHash, hash: saved.recovery_hash, expires: now() + duration }
     return { ok: true }
   }

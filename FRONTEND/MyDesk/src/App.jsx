@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import AccessScreen from './AccessScreen.jsx'
 import RecoveryScreen from './RecoveryScreen.jsx'
 import Inventory from './Inventory.jsx'
+import InventoryNewProduct from './InventoryNewProduct.jsx'
 import Settings from './Settings.jsx'
 import Cash from './Cash.jsx'
 import Sales from './Sales.jsx'
@@ -19,6 +20,12 @@ async function loadAccess() {
 
 function Workspace({ business, onUpdateBusiness, onSignOut }) {
   const [page, setPage] = useState('home')
+  const [newProductCategory, setNewProductCategory] = useState(null)
+
+  function openNewProduct(categoryId = null) {
+    setNewProductCategory(categoryId)
+    setPage('new-product')
+  }
 
   return (
     <div className="workspace" data-theme={business.theme}>
@@ -45,6 +52,11 @@ function Workspace({ business, onUpdateBusiness, onSignOut }) {
             <span className="sales-icon" aria-hidden="true" />
             Ventas
           </button>
+          <button type="button" className="dock-item" aria-current={page === 'new-product' ? 'page' : undefined}
+            onClick={() => openNewProduct()}>
+            <span className="settings-icon" aria-hidden="true">+</span>
+            <span className="dock-new-product-label">Nuevo producto</span>
+          </button>
           <button type="button" className="dock-item" aria-current={page === 'settings' ? 'page' : undefined}
             onClick={() => setPage('settings')}>
             <span className="settings-icon" aria-hidden="true">⚙</span>
@@ -61,7 +73,8 @@ function Workspace({ business, onUpdateBusiness, onSignOut }) {
           </div>
           {business.logo && <img className="business-logo" src={business.logo} alt="" />}
         </header>
-        {page === 'inventory' && <Inventory />}
+        {page === 'inventory' && <Inventory onNewProduct={openNewProduct} />}
+        {page === 'new-product' && <InventoryNewProduct categoryId={newProductCategory} onInventory={() => setPage('inventory')} />}
         {page === 'cash' && <Cash preferredPayment={business.preferredPayment} />}
         {page === 'sales' && <Sales preferredPayment={business.preferredPayment} />}
         {page === 'settings' && <Settings business={business} onUpdate={onUpdateBusiness} onSignOut={onSignOut}

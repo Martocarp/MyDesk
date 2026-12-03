@@ -82,7 +82,7 @@ export default function InventoryMovement({ editor, onClose, onSave }) {
       <form onSubmit={submit}>
         <header className="inventory-dialog-header">
           <h2 id="movement-title">{history ? 'Historial de inventario' : 'Reponer stock'}</h2>
-          <p className="inventory-meta">SKU {item.sku}</p>
+          <p className="inventory-meta">Código {item.sku}</p>
           {history && (
             <p className="inventory-meta">{item.costUpdatedAt
               ? `Última actualización de costo · ${date.format(new Date(item.costUpdatedAt.replace(' ', 'T') + 'Z'))}`
