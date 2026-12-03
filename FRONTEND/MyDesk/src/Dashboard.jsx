@@ -6,6 +6,14 @@ import './Commercial.css'
 import './Dashboard.css'
 
 const methodNames = Object.fromEntries(methods)
+function paymentChartRows(rows) {
+  const amounts = new Map()
+  for (const row of rows) {
+    const name = row.methodName ?? methodNames[row.method]
+    amounts.set(name, (amounts.get(name) ?? 0) + row.amount)
+  }
+  return [...amounts].map(([name, amount]) => ({ name, amount }))
+}
 const localDate = (date) => [
   date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0'),
 ].join('-')
@@ -166,7 +174,7 @@ export default function Dashboard() {
             <Chart title="Evolución de ventas" rows={data.salesByDay} field="amount" time />
             <Chart title="Ventas por categoría" rows={data.categories} field="amount" />
             <Chart title="Productos más vendidos" rows={data.bestSelling} field="quantity" />
-            <Chart title="Medios de pago utilizados" rows={data.methods.map(row => ({ ...row, name: methodNames[row.method] }))} field="amount" />
+            <Chart title="Medios de pago utilizados" rows={paymentChartRows(data.methods)} field="amount" />
             <Chart title="Productos más rentables" rows={data.mostProfitable} field="profit" />
             {data.income.length > 1 && <Chart title="Ingresos de Caja" rows={data.income} field="amount" time />}
           </div>

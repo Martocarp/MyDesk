@@ -86,9 +86,8 @@ function createInventoryService(repository) {
       const id = readId(input.id, undefined, 'La categoría seleccionada no es válida.')
       const category = repository.findCategory(id)
       validate(category, 'La categoría ya no está disponible.')
-      const active = input.active === undefined ? category.active : Number(input.active === true)
-      validate(active || !repository.hasActiveProducts(id), 'Mové o desactivá sus productos activos antes de desactivar la categoría.')
-      return repository.renameCategory(id, name, key(name), active)
+      validate(category.active, 'Reactivá la categoría antes de editarla.')
+      return repository.renameCategory(id, name, key(name))
     }))
   }
 
@@ -140,12 +139,14 @@ function createInventoryService(repository) {
       validate(!previous ? !old : old?.productId === previous.id && !old.retired &&
         (!previous.attributeOne || requestedItemId !== undefined), 'Este producto no se puede editar.')
       const legacy = Boolean(previous?.attributeOne)
-      const active = Number(input.active ?? Boolean(previous?.active ?? 1))
-      validate(active === 0 || active === 1, 'El estado del producto no es válido.')
+      if (previous) {
+        const currentCategory = repository.findCategory(old.categoryId ?? previous.categoryId)
+        validate(previous.active && old.active && currentCategory?.active, 'Reactivá el producto y su categoría antes de editarlo.')
+      }
       const category = input.categoryName === undefined
         ? repository.findCategory(readId(input.categoryId, 'categoryId', 'Elegí una categoría.'))
         : addCategory(input.categoryName, 'categoryName')
-      validate(category && (category.active || !(active && (old?.active ?? true))), 'Elegí una categoría activa.', 'categoryId')
+      validate(category?.active, 'Elegí una categoría activa.', 'categoryId')
       const previousMeasureId = old?.measureId ?? previous?.measureId
       const measure = repository.findMeasure(readId(input.measureId ?? previousMeasureId ?? 2,
         'stock', 'La unidad de stock no es válida.'))
@@ -157,7 +158,7 @@ function createInventoryService(repository) {
       const name = readText(input.name, 'name', 'el nombre', 120)
       const previousBrand = old?.brand ?? previous?.brand ?? ''
       const brand = input.brand === undefined ? previousBrand : readText(input.brand, 'brand', 'la marca', 80, false)
-      const fields = { categoryId: category.id, measureId: measure.id, name, brand, active }
+      const fields = { categoryId: category.id, measureId: measure.id, name, brand, active: 1 }
       const sku = readText(input.sku ?? '', 'sku', 'el código', 64, false) || old?.sku || generateSku()
       const costCents = readDecimal(input.cost ?? '0', 'cost', 'el costo', 2)
       const stockUnits = readStock(input.stock ?? '0', 'stock', 'el stock', measure.fractional)
@@ -187,7 +188,8 @@ function createInventoryService(repository) {
       const itemId = readId(input?.itemId, undefined, 'Elegí un producto.')
       const reference = operationKey(input.operationKey)
       const item = repository.findItem(itemId)
-      const product = item && repository.findProduct(item.productId)
+      validate(item, 'El producto ya no está disponible.')
+      const product = repository.findProduct(item.productId)
       const existing = repository.findMovement(reference)
       if (existing) {
         validate(existing.itemId === itemId, 'El identificador de la operación ya se usó.')
@@ -215,50 +217,83 @@ function createInventoryService(repository) {
     ))
   }
 
-  const historyBlocksDeletion = {
-    ok: false, retirementRequired: true,
-    message: 'Este producto tiene historial. Podés retirarlo del inventario activo y conservar sus registros.',
-  }
-
-  function deleteProduct(input) {
-    try {
-      const result = save(() => repository.transaction(() => {
-        validate(input, 'Elegí un producto válido.')
-        const product = findProductForWrite(input)
-        const items = repository.findItems(product.id)
-        const item = input.itemId === undefined && !product.attributeOne ? items[0]
-          : items.find(entry => entry.id === input.itemId)
-        validate(item, 'El producto ya no está disponible.')
-        const retire = input.retire === true
-        if (!retire && repository.hasItemHistory(item.id)) return historyBlocksDeletion
-        if (items.length === 1) {
-          repository.removeProduct(product.id, retire)
-        } else {
-          repository.removeItem(item, retire)
-        }
-      }))
-      return result.item === historyBlocksDeletion ? historyBlocksDeletion : result
-    } catch (error) {
-      if (error.errcode === 787 && input?.retire !== true) return historyBlocksDeletion
-      throw error
-    }
-  }
-
-  function deleteCategory(input) {
+  function setActive(input) {
     return save(() => repository.transaction(() => {
-      const id = readId(input?.id, undefined, 'Elegí una categoría válida.')
-      const category = repository.findCategory(id)
-      const products = repository.categoryProducts(id)
-      const confirmedIds = new Set(Array.isArray(input.productIds) ? input.productIds : [])
-      validate(category && category.name === input.name && Array.isArray(input.productIds) && confirmedIds.size === products.length &&
-        products.every(product => confirmedIds.has(product.id)),
-      'La categoría o sus productos cambiaron. Actualizá Inventario y volvé a intentar.')
-      for (const product of products) repository.removeProduct(product.id, repository.hasProductStockOrHistory(product.id))
-      repository.removeCategory(id)
+      const type = input?.type
+      validate(type === 'category' || type === 'product', 'Elegí un registro válido.')
+      validate(typeof input.active === 'boolean', 'Elegí si querés activar o desactivar el registro.')
+      const active = Number(input.active)
+      const id = readId(input.id, undefined, 'Elegí un registro válido.')
+      if (type === 'category') {
+        validate(repository.findCategory(id), 'La categoría ya no está disponible.')
+        repository.setCategoryActive(id, active)
+        return
+      }
+      const product = repository.findProduct(id)
+      const item = repository.findItem(readId(input.itemId, undefined, 'Elegí un producto válido.'))
+      validate(product && item?.productId === id, 'El producto ya no está disponible.')
+      const category = repository.findCategory(item.categoryId ?? product.categoryId)
+      validate(category?.active, 'Reactivá primero la categoría de este producto.')
+      if (Boolean(product.active && item.active) === input.active) return
+      const siblings = repository.findItems(id).filter(entry => entry.id !== item.id && entry.active)
+      if (active && !product.active) {
+        // En bases anteriores, la baja del padre podía ocultar varias presentaciones.
+        for (const sibling of siblings) repository.setItemActive(sibling.id, 0)
+      }
+      repository.setItemActive(item.id, active)
+      repository.setProductActive(id, Number(active || siblings.length > 0))
     }))
   }
 
-  return { list, options: repository.options, saveCategory, saveProduct, restock, history, deleteProduct, deleteCategory }
+  function deletionPlan(type, input) {
+    validate(type === 'product' || type === 'category', 'Elegí qué querés eliminar.')
+    const id = readId(input?.id, undefined, 'Elegí un registro válido.')
+    const category = type === 'category' ? repository.findCategory(id) : null
+    const product = type === 'product' ? repository.findProduct(id) : null
+    validate(category || product, 'El registro ya no está disponible.')
+    const selected = product && repository.findItem(readId(input.itemId, undefined, 'Elegí un producto válido.'))
+    validate(!product || selected?.productId === id, 'El producto ya no está disponible.')
+    const name = category?.name ?? [selected.name ?? product.name, selected.valueOne, selected.valueTwo].filter(Boolean).join(' · ')
+    const groups = (category ? repository.categoryProducts(id) : [product]).map(parent => {
+      const items = repository.findItems(parent.id)
+      const isAffected = item => category ? (item.categoryId ?? parent.categoryId) === id : item.id === selected.id
+      const affected = items.filter(isAffected).map(item => ({ id: item.id, stockUnits: item.stockUnits }))
+      return {
+        id: parent.id, revision: parent.revision, affected, wholeProduct: affected.length === items.length,
+      }
+    })
+    const affected = groups.flatMap(group => group.affected)
+    const summary = {
+      name, count: affected.length, stock: selected ? selected.stockUnits / 1000 : null,
+      stockedCount: affected.filter(item => item.stockUnits > 0).length,
+      confirmation: JSON.stringify([type, id, name, category?.active, groups]),
+    }
+    return { id, groups, summary }
+  }
+
+  function previewDeletion(input) {
+    return save(() => repository.transaction(() => deletionPlan(input?.type, input).summary, false))
+  }
+
+  function confirmDeletion(type, input) {
+    return save(() => repository.transaction(() => {
+      const { id, groups, summary } = deletionPlan(type, input)
+      validate(input?.confirmation === summary.confirmation,
+        'El registro o su stock cambió. Cerrá el aviso y volvé a abrir la confirmación.')
+      for (const group of groups) {
+        for (const item of group.affected) repository.deleteItem(item.id)
+        if (group.wholeProduct) repository.deleteProduct(group.id)
+        else repository.bumpProduct(group.id)
+      }
+      if (type === 'category') repository.deleteCategory(id)
+    }))
+  }
+
+  return {
+    list, options: repository.options, saveCategory, saveProduct, restock, history, setActive, previewDeletion,
+    deleteProduct: input => confirmDeletion('product', input),
+    deleteCategory: input => confirmDeletion('category', input),
+  }
 }
 
 module.exports = { createInventoryService }

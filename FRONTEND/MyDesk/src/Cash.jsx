@@ -1,98 +1,250 @@
 import { useEffect, useRef, useState } from 'react'
 import { methods, money, timestamp } from './commercial.js'
+import Modal from './Modal.jsx'
+import usePaymentMethods from './usePaymentMethods.js'
 import './Commercial.css'
+import './Cash.css'
 
 const concepts = [
   ['expense', 'Gasto operativo'], ['withdrawal', 'Retiro de efectivo'], ['contribution', 'Aporte de efectivo'],
   ['supplier', 'Pago a proveedor'], ['other_income', 'Otro ingreso'], ['other_expense', 'Otro egreso'],
 ]
-const conceptName = { ...Object.fromEntries(concepts), sale_payment: 'Cobro de venta', debt_payment: 'Cobro de deuda' }
-const methodName = Object.fromEntries(methods)
+const conceptNames = { ...Object.fromEntries(concepts), sale_payment: 'Cobro de venta', debt_payment: 'Cobro de deuda' }
+const methodNames = Object.fromEntries(methods)
+const dayFormatter = new Intl.DateTimeFormat('es-AR', { dateStyle: 'long' })
+const timeFormatter = new Intl.DateTimeFormat('es-AR', { timeStyle: 'short' })
+const movementTime = value => timeFormatter.format(new Date(value.replace(' ', 'T') + 'Z'))
 
-function CashTotals({ session }) {
+function Funds({ available, formatMoney, hidden, onToggle }) {
   return (
-    <>
-      <dl className="commercial-grid commercial-totals commercial-number">
-        <div><dt>Efectivo inicial</dt><dd>{money(session.opening)}</dd></div>
-        <div><dt>Efectivo ingresado</dt><dd>{money(session.income)}</dd></div>
-        <div><dt>Efectivo retirado</dt><dd>{money(session.expense)}</dd></div>
-        <div><dt>Efectivo esperado</dt><dd>{money(session.expected)}</dd></div>
-        {session.closedAt && (
-          <>
-            <div><dt>Efectivo contado</dt><dd>{money(session.counted)}</dd></div>
-            <div><dt>Diferencia</dt><dd>{money(session.difference)}</dd></div>
-          </>
-        )}
-      </dl>
-      {session.closingNote && <p>Observación · {session.closingNote}</p>}
-      <dl className="commercial-grid commercial-totals">
-        {methods.filter(([method]) => method !== 'cash').map(([method, label]) => {
-          const total = session.totals.find(row => row.method === method)
-          return <div key={method}><dt>{label} · saldo del turno</dt><dd>{money((total?.income ?? 0) - (total?.expense ?? 0))}</dd></div>
-        })}
-      </dl>
-    </>
+    <section className="cash-funds" aria-label="Dinero disponible registrado">
+      <div className="cash-hero">
+        <div className="cash-hero-content">
+          <h2>Dinero total</h2>
+          <strong>{formatMoney(available.total)}</strong>
+        </div>
+        <button type="button" className="inventory-secondary cash-visibility" onClick={onToggle}
+          aria-label={hidden ? 'Mostrar importes' : 'Ocultar importes'} title={hidden ? 'Mostrar importes' : 'Ocultar importes'}>
+          <span className={`cash-eye${hidden ? ' cash-eye-hidden' : ''}`} aria-hidden="true" />
+        </button>
+        <div className="cash-wallet" aria-hidden="true"><span /></div>
+      </div>
+      <div className="cash-balances">
+        <div className="cash-balance"><span className="cash-icon" aria-hidden="true">▤</span>
+          <div><h2>Dinero virtual</h2><strong>{formatMoney(available.virtual)}</strong></div>
+        </div>
+        <div className="cash-balance"><span className="cash-icon" aria-hidden="true">▣</span>
+          <div><h2>Dinero en efectivo</h2><strong>{formatMoney(available.physical)}</strong></div>
+        </div>
+      </div>
+      {available.unverifiedCardIncome > 0 && <p className="cash-card-note">
+        Cobros con tarjeta sin acreditación verificable · {formatMoney(available.unverifiedCardIncome)}
+      </p>}
+    </section>
   )
 }
 
-function Movements({ rows, onMore, busy }) {
+function DaySummary({ session, open, formatMoney, onAction }) {
+  const metrics = [
+    ['Saldo inicial', session?.opening, '⚑', 'neutral'],
+    ['Ventas cobradas', session?.sales, '▤', 'positive'],
+    ['Cobros posteriores', session?.debtPayments, '↳', 'positive'],
+    ['Otros ingresos', session?.otherIncome, '+', 'positive'],
+    ['Egresos', session?.expenses ? -session.expenses : 0, '−', 'negative'],
+    ['Saldo teórico final', session?.expected, '=', 'accent'],
+  ]
   return (
-    <>
-      {rows.length === 0 && <p className="commercial-muted">Esta sesión todavía no tiene movimientos registrados.</p>}
-      <ul className="commercial-list">
-        {rows.map(row => (
-          <li key={row.id} className="commercial-line">
-            <div><strong>{conceptName[row.concept]}</strong>
-              <p className="commercial-muted">{timestamp(row.createdAt)}{row.note && ` · ${row.note}`}</p>
-            </div>
-            <span>{methodName[row.method]}</span><strong>{money(row.amount * row.direction)}</strong>
-          </li>
+    <section className="commercial-panel cash-day">
+      <div className="cash-section-heading">
+        <div><h2>Caja del día</h2>
+          {session && <p className="commercial-muted">Sesión #{session.id} · Apertura {timestamp(session.openedAt)}</p>}
+        </div>
+        <span className={`cash-status${open ? ' cash-status-open' : ''}`}>{open ? 'Abierta' : 'Cerrada'}</span>
+      </div>
+      {session ? <dl className="cash-metrics">
+        {metrics.map(([label, value, icon, tone]) => (
+          <div key={label} data-tone={tone}>
+            <span className="cash-metric-icon" aria-hidden="true">{icon}</span>
+            <dt>{label}</dt><dd>{formatMoney(value)}</dd>
+          </div>
         ))}
-      </ul>
-      {onMore && <button className="inventory-secondary" type="button" disabled={busy} onClick={onMore}>Ver movimientos anteriores</button>}
+      </dl> : <p className="commercial-muted">Todavía no hay una sesión de Caja para esta jornada.</p>}
+      <div className="commercial-actions">
+        {open ? <>
+          <button type="button" className="primary-button" onClick={() => onAction('movement')}>Registrar movimiento</button>
+          <button type="button" className="inventory-secondary" onClick={() => onAction('close')}>Hacer arqueo</button>
+        </> : <button type="button" className="primary-button" onClick={() => onAction('open')}>Abrir Caja</button>}
+      </div>
+    </section>
+  )
+}
+
+function Movements({ rows, formatMoney, onDetails, onMore, busy }) {
+  if (!rows.length) return <p className="commercial-muted">Todavía no hay movimientos registrados.</p>
+  return (
+    <>
+      <div className="cash-table-scroll">
+        <table className="cash-table">
+          <thead><tr>{['Hora', 'Concepto', 'Tipo', 'Forma de pago', 'Importe'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          <tbody>
+            {rows.map(row => <tr key={row.id}>
+              <td>{movementTime(row.createdAt)}</td>
+              <td>{onDetails
+                ? <button type="button" className="cash-detail-link" onClick={() => onDetails(row)}>{conceptNames[row.concept]}</button>
+                : <>{conceptNames[row.concept]}{row.note && <small>{row.note}</small>}</>}</td>
+              <td>{row.direction === 1 ? 'Ingreso' : 'Egreso'}</td>
+              <td>{row.methodName ?? methodNames[row.method]}</td>
+              <td className={row.direction === 1 ? 'cash-positive' : 'cash-negative'}>{formatMoney(row.amount * row.direction)}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      {onMore && <button type="button" className="inventory-secondary cash-more" onClick={onMore} disabled={busy}>Ver movimientos anteriores</button>}
     </>
   )
 }
 
-function ClosedSession({ row }) {
-  const [details, setDetails] = useState(null)
+function SessionDetail({ session, formatMoney, onClose }) {
+  const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [more, setMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
 
-  async function load(before) {
+  useEffect(() => {
+    let current = true
+    window.mydesk.getCashSession({ sessionId: session.id }).then(result => {
+      if (!current) return
+      if (result.ok) {
+        setData(result.data)
+        setHasMore(result.data.movements.length === 60)
+      } else setError(result.message)
+    }).catch(() => { if (current) setError('No se pudo consultar esta sesión.') })
+    return () => { current = false }
+  }, [session.id])
+
+  async function more() {
     if (busy) return
     setBusy(true)
     setError('')
     try {
-      const result = await window.mydesk.getCashSession({ sessionId: row.id, before })
+      const result = await window.mydesk.getCashSession({ sessionId: session.id, before: data.movements.at(-1).id })
       if (result.ok) {
-        setDetails(previous => ({ ...result.data, movements: [...(before ? previous.movements : []), ...result.data.movements] }))
-        setMore(result.data.movements.length === 60)
+        setData(previous => ({ ...previous, movements: [...previous.movements, ...result.data.movements] }))
+        setHasMore(result.data.movements.length === 60)
       } else setError(result.message)
     } catch {
-      setError('No se pudo consultar esta sesión.')
+      setError('No se pudieron cargar los movimientos anteriores.')
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <details className="commercial-panel sale-detail" onToggle={(event) => { if (event.currentTarget.open && !details) load() }}>
-      <summary>
-        <strong>Sesión #{row.id}</strong><span>{timestamp(row.openedAt)}</span>
-        <span>Cierre {timestamp(row.closedAt)}</span><strong>{money(row.counted - row.expected)}</strong>
-      </summary>
-      {busy && !details && <p role="status">Consultando sesión…</p>}
-      {error && <p className="inventory-error" role="alert">{error}</p>}
-      {details && (
-        <>
-          <CashTotals session={details.session} />
-          <Movements rows={details.movements} busy={busy}
-            onMore={more ? () => load(details.movements.at(-1).id) : null} />
-        </>
-      )}
-    </details>
+    <Modal title={`Sesión #${session.id}`} onClose={onClose}
+      subtitle={<p className="inventory-meta">Cierre {timestamp(session.closedAt)}</p>}>
+      <div className="inventory-dialog-body">
+        <dl className="commercial-grid commercial-totals">
+          <div><dt>Efectivo inicial</dt><dd>{formatMoney(session.opening)}</dd></div>
+          <div><dt>Efectivo esperado</dt><dd>{formatMoney(session.expected)}</dd></div>
+          <div><dt>Efectivo contado</dt><dd>{formatMoney(session.counted)}</dd></div>
+          <div><dt>Diferencia</dt><dd>{formatMoney(session.counted - session.expected)}</dd></div>
+          {data?.session.totals.filter(row => row.method !== 'cash').map(row => <div key={row.method}>
+            <dt>{row.method === 'transfer' ? 'Transferencias y otras formas virtuales' : methodNames[row.method]}</dt>
+            <dd>{formatMoney(row.income - row.expense)}</dd></div>)}
+        </dl>
+        {session.closingNote && <p>Observación · {session.closingNote}</p>}
+        {!data && !error && <p role="status">Consultando movimientos de la sesión…</p>}
+        {error && <p className="inventory-error" role="alert">{error}</p>}
+        {data && <Movements rows={data.movements} formatMoney={formatMoney} busy={busy} onMore={hasMore ? more : null} />}
+      </div>
+      <footer className="inventory-dialog-footer"><button type="button" className="inventory-secondary" onClick={onClose}>Cerrar</button></footer>
+    </Modal>
+  )
+}
+
+const actionLabels = {
+  open: ['Abrir Caja', 'Abrir Caja', 'Caja abierta.'],
+  movement: ['Registrar movimiento', 'Guardar movimiento', 'Movimiento registrado.'],
+  close: ['Arqueo y cierre', 'Confirmar cierre', 'Caja cerrada.'],
+}
+
+function CashOperation({ mode, active, preferredPayment, formatMoney, onClose, onSaved }) {
+  const { rows: paymentMethods, loadError: methodsError, reload: reloadMethods } = usePaymentMethods()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [counted, setCounted] = useState('')
+  const operationKey = useRef(null)
+  const opening = mode === 'open'
+  const closing = mode === 'close'
+  const methodsUnavailable = mode === 'movement' && (!paymentMethods || methodsError)
+  const difference = closing && /^\d{1,10}(?:[,.]\d{1,2})?$/.test(counted.trim())
+    ? Math.round(Number(counted.replace(',', '.')) * 100) - active.expected : null
+  const [title, button, success] = actionLabels[mode]
+
+  async function submit(event) {
+    event.preventDefault()
+    if (busy || methodsUnavailable) return
+    const data = Object.fromEntries(new FormData(event.currentTarget))
+    setBusy(true)
+    setError('')
+    try {
+      let result
+      if (opening) result = await window.mydesk.openCash(data)
+      else if (closing) result = await window.mydesk.closeCash({ ...data, sessionId: active.id, expected: active.expected })
+      else {
+        operationKey.current ??= crypto.randomUUID()
+        result = await window.mydesk.addCashMovement({ ...data, sessionId: active.id, operationKey: operationKey.current })
+      }
+      if (result.ok) onSaved(success)
+      else setError(result.message)
+    } catch {
+      setError('No se pudo completar la operación de Caja. Volvé a intentar.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title={title} compact={opening} busy={busy} warnOnChanges onClose={onClose}
+      subtitle={closing && <p className="inventory-meta">Efectivo esperado para arqueo · {formatMoney(active.expected)}</p>}>
+      {requestClose => <form onSubmit={submit} aria-busy={busy}>
+        <div className="inventory-dialog-body">
+          <fieldset className="inventory-fields" disabled={busy}>
+            {opening ? <label className="inventory-field inventory-field-wide">Efectivo inicial (ARS)
+              <input name="opening" inputMode="decimal" defaultValue="0,00" maxLength={13} required autoFocus />
+            </label> : closing ? <>
+              <label className="inventory-field">Efectivo contado (ARS)
+                <input name="counted" inputMode="decimal" value={counted} maxLength={13} required autoFocus
+                  onChange={event => setCounted(event.target.value)} />
+              </label>
+              {difference !== null && <p>Diferencia · {formatMoney(difference)}</p>}
+              <label className="inventory-field inventory-field-wide">Observación
+                <textarea name="note" rows={2} maxLength={250} required={difference !== null && difference !== 0} />
+              </label>
+            </> : <>
+              <label className="inventory-field">Clasificación
+                <select name="concept" autoFocus>{concepts.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+              </label>
+              <label className="inventory-field">Medio de pago
+                {paymentMethods && <select name="method" defaultValue={preferredPayment}>
+                  {paymentMethods.filter(method => method.active).map(method => <option key={method.id} value={method.id}>{method.name}</option>)}
+                </select>}
+                {!paymentMethods && !methodsError && <small>Cargando formas de pago…</small>}
+              </label>
+              <label className="inventory-field">Importe (ARS)<input name="amount" inputMode="decimal" maxLength={13} required /></label>
+              <label className="inventory-field inventory-field-wide">Motivo<textarea name="note" maxLength={250} required /></label>
+            </>}
+          </fieldset>
+          {mode === 'movement' && methodsError && <p className="inventory-error" role="alert">No se pudieron cargar las formas de pago. <button
+            type="button" className="inventory-quiet" onClick={reloadMethods}>Volver a intentar</button></p>}
+          {error && <p className="inventory-error" role="alert">{error}</p>}
+        </div>
+        <footer className="inventory-dialog-footer">
+          <button type="button" className="inventory-secondary" disabled={busy} onClick={requestClose}>Cancelar</button>
+          <button type="submit" className="primary-button" disabled={busy || methodsUnavailable}>{busy ? 'Guardando…' : button}</button>
+        </footer>
+      </form>}
+    </Modal>
   )
 }
 
@@ -102,152 +254,99 @@ export default function Cash({ preferredPayment }) {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [mode, setMode] = useState(null)
-  const [moreMovements, setMoreMovements] = useState(true)
+  const [hidden, setHidden] = useState(false)
+  const [modal, setModal] = useState(null)
   const [moreSessions, setMoreSessions] = useState(true)
-  const [counted, setCounted] = useState('')
-  const operationKey = useRef(null)
+  const formatMoney = value => hidden ? '••••••' : money(value)
 
   useEffect(() => {
     let current = true
-    window.mydesk.getCash().then((data) => {
-      if (current) setSnapshot(data)
+    window.mydesk.getCash().then(data => {
+      if (current) {
+        setSnapshot(data)
+        setMoreSessions(true)
+      }
     }).catch(() => {
-      if (current) setError('No se pudo consultar Caja.')
+      if (current) setError('No se pudo actualizar Caja.')
     })
     return () => { current = false }
   }, [attempt])
 
-  async function submit(event) {
-    event.preventDefault()
-    if (busy) return
-    const data = Object.fromEntries(new FormData(event.currentTarget))
-    const sessionId = snapshot.active?.id
-    setBusy(true)
+  function refresh() {
     setError('')
-    try {
-      if (mode === 'movement') operationKey.current ??= crypto.randomUUID()
-      const result = mode === 'close' ? await window.mydesk.closeCash({ ...data, sessionId, expected: snapshot.active.expected })
-        : (mode === 'movement' ? await window.mydesk.addCashMovement({ ...data, sessionId, operationKey: operationKey.current }) : await window.mydesk.openCash(data))
-      if (result.ok) {
-        setNotice(mode === 'close' ? 'Caja cerrada.' : (mode === 'movement' ? 'Movimiento registrado.' : 'Caja abierta.'))
-        setMode(null)
-        setMoreMovements(true)
-        setMoreSessions(true)
-        setSnapshot(await window.mydesk.getCash())
-      } else setError(result.message)
-    } catch {
-      setError('No se pudo completar la operación de Caja. Volvé a consultar e intentá de nuevo.')
-    } finally {
-      setBusy(false)
-    }
+    setAttempt(previous => previous + 1)
   }
 
-  const active = snapshot?.active
-  const difference = active && counted.trim() ? Math.round(Number(counted.replace(',', '.')) * 100) - active.expected : null
   async function more(kind) {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
-      const isMovement = kind === 'movements'
-      const before = snapshot[kind].at(-1).id
-      const result = isMovement ? await window.mydesk.getCashSession({ sessionId: active.id, before })
-        : await window.mydesk.listCashSessions(before)
-      if (result.ok) {
-        const rows = isMovement ? result.data.movements : result.data
-        setSnapshot(previous => ({ ...previous, [kind]: [...previous[kind], ...rows] }))
-        if (isMovement) setMoreMovements(rows.length === 60)
-        else setMoreSessions(rows.length === 30)
-      } else setError(result.message)
+      if (kind === 'movements') {
+        const result = await window.mydesk.getCashDayMovements({ day: snapshot.day.start, before: snapshot.day.rows.at(-1).id })
+        if (result.ok) setSnapshot(previous => ({ ...previous, day: { ...previous.day, ...result.data,
+          rows: [...previous.day.rows, ...result.data.rows] } }))
+        else setError(result.message)
+      } else {
+        const result = await window.mydesk.listCashSessions(snapshot.sessions.at(-1).id)
+        if (result.ok) {
+          setSnapshot(previous => ({ ...previous, sessions: [...previous.sessions, ...result.data] }))
+          setMoreSessions(result.data.length === 30)
+        } else setError(result.message)
+      }
     } catch {
       setError('No se pudo cargar el historial de Caja.')
     } finally {
       setBusy(false)
     }
   }
+
   return (
-    <div className="commercial-layout">
-      <h1>Caja</h1>
+    <div className="commercial-layout cash-layout">
+      <header className="cash-page-heading">
+        <h1><span className="cash-icon" aria-hidden="true">▤</span> Caja</h1>
+        {snapshot && <time className="cash-date" dateTime={snapshot.day.date}>{dayFormatter.format(new Date(snapshot.day.date))}</time>}
+      </header>
       {notice && <p className="inventory-notice" role="status">{notice}</p>}
-      {error && <p className="inventory-error" role="alert">{error}</p>}
-      {!snapshot && (error
-        ? <button type="button" className="inventory-secondary" onClick={() => { setError(''); setAttempt(attempt + 1) }}>Volver a intentar</button>
-        : <p role="status">Consultando Caja…</p>)}
-      {snapshot && !active && (
+      {error && <p className="inventory-error" role="alert">{error} <button type="button" className="inventory-quiet" onClick={refresh}>Volver a consultar</button></p>}
+      {!snapshot && !error && <p role="status">Consultando Caja…</p>}
+      {snapshot && <>
+        <Funds available={snapshot.available} hidden={hidden} formatMoney={formatMoney} onToggle={() => setHidden(previous => !previous)} />
+        <DaySummary session={snapshot.day.session} open={Boolean(snapshot.active)} formatMoney={formatMoney}
+          onAction={mode => setModal({ type: 'operation', mode })} />
         <section className="commercial-panel">
-          <h2>Caja cerrada</h2>
-          <form className="commercial-form" onSubmit={submit}>
-            <label className="inventory-field">
-              Efectivo inicial (ARS)
-              <input name="opening" inputMode="decimal" defaultValue="0,00" maxLength={13} required />
-            </label>
-            <div className="commercial-actions"><button className="primary-button" type="submit" disabled={busy}>Abrir Caja</button></div>
-          </form>
+          <h2>Movimientos del día</h2>
+          <Movements rows={snapshot.day.rows} formatMoney={formatMoney} busy={busy}
+            onMore={snapshot.day.hasMore ? () => more('movements') : null} onDetails={row => setModal({ type: 'movement', row })} />
         </section>
-      )}
-      {active && (
-        <section className="commercial-panel">
-          <h2>Caja abierta</h2>
-          <p className="commercial-muted">Apertura {timestamp(active.openedAt)}</p>
-          <CashTotals session={active} />
-          <div className="commercial-actions">
-            <button className="inventory-secondary" type="button" disabled={busy} onClick={() => { operationKey.current = null; setMode('movement') }}>Registrar movimiento</button>
-            <button className="primary-button" type="button" disabled={busy} onClick={() => { setMode('close'); setCounted('') }}>Hacer arqueo</button>
-          </div>
-        </section>
-      )}
-      {active && mode && (
-        <section className="commercial-panel">
-          <h2>{mode === 'close' ? 'Arqueo y cierre' : 'Movimiento manual'}</h2>
-          <form className="commercial-form" onSubmit={submit} key={mode}>
-            <fieldset className="inventory-fields" disabled={busy}>
-              {mode === 'movement' ? (
-                <>
-                  <label className="inventory-field">Clasificación
-                    <select name="concept">{concepts.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
-                  </label>
-                  <label className="inventory-field">Medio de pago
-                    <select name="method" defaultValue={preferredPayment}>{methods.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
-                  </label>
-                  <label className="inventory-field">Importe (ARS)<input name="amount" inputMode="decimal" maxLength={13} required /></label>
-                  <label className="inventory-field inventory-field-wide">Motivo<textarea name="note" maxLength={250} required /></label>
-                </>
-              ) : (
-                <>
-                  <label className="inventory-field">Efectivo contado
-                    <input name="counted" inputMode="decimal" value={counted} maxLength={13} required
-                      onChange={event => setCounted(event.target.value)} />
-                  </label>
-                  {difference !== null && Number.isFinite(difference) && <p>Diferencia · {money(difference)}</p>}
-                  <label className="inventory-field inventory-field-wide">Observación
-                    <textarea name="note" rows={2} maxLength={250} required={Number.isFinite(difference) && difference !== 0} />
-                  </label>
-                </>
-              )}
-            </fieldset>
-            <div className="commercial-actions">
-              <button type="button" className="inventory-secondary" disabled={busy} onClick={() => setMode(null)}>Cancelar</button>
-              <button type="submit" className="primary-button" disabled={busy}>{mode === 'close' ? 'Confirmar cierre' : 'Guardar movimiento'}</button>
-            </div>
-          </form>
-        </section>
-      )}
-      {active && (
-        <section className="commercial-panel">
-          <h2>Movimientos de la sesión</h2>
-          <Movements rows={snapshot.movements} busy={busy} onMore={moreMovements && snapshot.movements.length >= 60
-            ? () => more('movements') : null} />
-        </section>
-      )}
-      {snapshot && (
-        <section aria-label="Historial de Caja">
+        <section className="commercial-panel" aria-label="Historial de Caja">
           <h2>Sesiones anteriores</h2>
-          {snapshot.sessions.length === 0 && <p className="commercial-panel">Todavía no hay cierres registrados.</p>}
-          {snapshot.sessions.map(row => <ClosedSession key={row.id} row={row} />)}
-          {moreSessions && snapshot.sessions.length >= 30 && <button type="button" className="inventory-secondary"
+          {snapshot.sessions.length === 0 && <p className="commercial-muted">Todavía no hay cierres registrados.</p>}
+          <ul className="commercial-list">
+            {snapshot.sessions.map(session => <li key={session.id} className="cash-session-row">
+              <strong>Sesión #{session.id}</strong><span>{timestamp(session.closedAt)}</span>
+              <button type="button" className="inventory-secondary" onClick={() => setModal({ type: 'session', session })}>Ver sesión #{session.id}</button>
+            </li>)}
+          </ul>
+          {moreSessions && snapshot.sessions.length >= 30 && <button type="button" className="inventory-secondary cash-more"
             disabled={busy} onClick={() => more('sessions')}>Ver sesiones anteriores</button>}
         </section>
-      )}
+      </>}
+      {modal?.type === 'operation' && <CashOperation mode={modal.mode} active={snapshot.active} preferredPayment={preferredPayment}
+        formatMoney={formatMoney} onClose={() => setModal(null)} onSaved={message => {
+          setModal(null)
+          setNotice(message)
+          refresh()
+        }} />}
+      {modal?.type === 'movement' && <Modal title={conceptNames[modal.row.concept]} compact onClose={() => setModal(null)}
+        subtitle={<p className="inventory-meta">{timestamp(modal.row.createdAt)}</p>}>
+        <div className="inventory-dialog-body">
+          <p>{modal.row.methodName ?? methodNames[modal.row.method]} · {formatMoney(modal.row.amount * modal.row.direction)}</p>
+          {modal.row.note && <p>{modal.row.note}</p>}
+        </div>
+        <footer className="inventory-dialog-footer"><button type="button" className="inventory-secondary" onClick={() => setModal(null)}>Cerrar</button></footer>
+      </Modal>}
+      {modal?.type === 'session' && <SessionDetail session={modal.session} formatMoney={formatMoney} onClose={() => setModal(null)} />}
     </div>
   )
 }

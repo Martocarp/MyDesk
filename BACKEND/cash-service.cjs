@@ -1,7 +1,8 @@
 const { transaction } = require('./database.cjs')
 const { validate, readDecimal, readId, readText } = require('./validation.cjs')
 const { resultOf } = require('./commercial-errors.cjs')
-const { paymentMethods, operationKey } = require('./commercial-values.cjs')
+const { operationKey } = require('./commercial-values.cjs')
+const { createPaymentMethods } = require('./payment-methods.cjs')
 
 const directions = {
   expense: -1, withdrawal: -1, contribution: 1, supplier: -1, other_income: 1, other_expense: -1,
@@ -16,16 +17,54 @@ function sessionSummary(cash, session) {
   return { ...session, income, expense, totals, expected, difference: session.counted === null ? null : session.counted - expected }
 }
 
+function localDay() {
+  const now = new Date()
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  const sqlDate = date => date.toISOString().slice(0, 19).replace('T', ' ')
+  return { date: now.toISOString(), start: sqlDate(start), end: sqlDate(end) }
+}
+
 function createCashService(database, cash) {
+  const paymentMethods = createPaymentMethods(database)
+  function movementPage(day, before) {
+    const rows = cash.dayMovements(day.start, day.end, before)
+    return { rows: rows.slice(0, 60), hasMore: rows.length > 60 }
+  }
+
   function getCash() {
     return transaction(database, () => {
-      const active = cash.getActive()
+      const open = cash.getActive()
+      const active = open ? sessionSummary(cash, open) : null
+      const sessions = cash.listSessions(Number.MAX_SAFE_INTEGER)
+      const latest = sessions[0]
+      const day = localDay()
+      const current = active ?? (latest?.closedAt >= day.start && latest.closedAt < day.end ? latest : null)
+      const physical = active?.expected ?? latest?.counted ?? 0
+      const { virtual, unverifiedCardIncome } = cash.availableVirtual()
+      const flows = current ? cash.sessionFlows(current.id) : null
       return {
-        active: active ? sessionSummary(cash, active) : null,
+        active,
         movements: active ? cash.listMovements(active.id, Number.MAX_SAFE_INTEGER) : [],
-        sessions: cash.listSessions(Number.MAX_SAFE_INTEGER),
+        sessions,
+        available: { physical, virtual, total: physical + virtual, unverifiedCardIncome },
+        day: {
+          date: day.date, start: day.start,
+          session: current && { id: current.id, opening: current.opening, openedAt: current.openedAt,
+            closedAt: current.closedAt, ...flows,
+            expected: current.opening + flows.sales + flows.debtPayments + flows.otherIncome - flows.expenses },
+          ...movementPage(day, Number.MAX_SAFE_INTEGER),
+        },
       }
     }, false)
+  }
+
+  function getDayMovements(input) {
+    return resultOf(() => {
+      const day = localDay()
+      validate(input?.day === day.start, 'Cambió el día. Volvé a consultar Caja.')
+      return movementPage(day, readId(input.before, undefined, 'La página no es válida.'))
+    })
   }
 
   function openCash(input) {
@@ -48,12 +87,14 @@ function createCashService(database, cash) {
       validate(session && session.id === input?.sessionId, 'La sesión de Caja cambió. Volvé a consultar Caja.')
       const direction = Object.hasOwn(directions, input.concept) ? directions[input.concept] : 0
       validate(direction, 'Elegí una clasificación válida.')
-      validate(paymentMethods.has(input.method), 'Elegí un medio de pago válido.')
-      validate(!['contribution', 'withdrawal'].includes(input.concept) || input.method === 'cash', 'Para aportes o retiros usá efectivo.')
+      const method = paymentMethods.find(input.method)
+      validate(method?.active, 'Elegí un medio de pago habilitado.')
+      validate(!['contribution', 'withdrawal'].includes(input.concept) || method.ledgerMethod === 'cash', 'Para aportes o retiros usá efectivo.')
       const amount = readDecimal(input.amount, 'amount', 'el importe', 2)
       validate(amount > 0, 'El importe debe ser mayor a cero.')
       const note = readText(input.note ?? '', 'note', 'el motivo', 250)
-      return cash.recordMovement({ sessionId: session.id, method: input.method, direction, concept: input.concept, amount, note, sourceKey })
+      return cash.recordMovement({ sessionId: session.id, method: method.ledgerMethod, methodId: method.id, methodName: method.name,
+        direction, concept: input.concept, amount, note, sourceKey })
     }))
   }
 
@@ -83,7 +124,7 @@ function createCashService(database, cash) {
     return resultOf(() => cash.listSessions(readId(before, undefined, 'La página no es válida.')))
   }
 
-  return { getCash, openCash, addMovement, closeCash, getSession, listSessions }
+  return { getCash, getDayMovements, openCash, addMovement, closeCash, getSession, listSessions }
 }
 
 module.exports = { createCashService }

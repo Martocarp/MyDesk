@@ -26,6 +26,10 @@ El proceso principal valida la entrada y aplica las reglas comerciales. El servi
 
 Los handlers IPC admiten el frame principal de la ventana de MyDesk en la URL esperada. El backend conserva la sesión en memoria y exige autenticación para acceder a los módulos, cambiar el perfil o exportar datos.
 
+Los formularios emergentes comparten un componente basado en `dialog` nativo. React administra el formulario y su validación visual. El modal gestiona Escape, el foco y el descarte de cambios en la misma ventana.
+
+Caja consulta fondos, sesión y movimientos de la fecha local en una transacción de lectura. El IPC pagina los movimientos sin perder el alcance de la jornada. El saldo disponible es una estimación del registro local y no consulta saldos bancarios ni liquidaciones de tarjetas.
+
 ## Seguridad e integridad
 
 - Mantener `contextIsolation` y acceso directo de Node.js deshabilitado en el renderer. Exponer métodos específicos mediante preload, con canales IPC acotados y validación en el proceso principal.
@@ -35,5 +39,7 @@ Los handlers IPC admiten el frame principal de la ventana de MyDesk en la URL es
 ## Persistencia y distribución
 
 - La base `mydesk.sqlite` se guarda bajo `app.getPath('userData')`. Desarrollo usa el perfil `MyDesk Dev` y `--user-data-dir` permite crear perfiles descartables. Los logos y comprobantes se guardan como BLOB en SQLite.
+- La migración 11 agrega `deleted_at` a categorías, productos y presentaciones. Migra las tablas afectadas por las restricciones anteriores y sus referencias directas dentro de una transacción con claves foráneas habilitadas. Los índices únicos parciales reservan el nombre normalizado de la categoría y el código normalizado del producto mientras `deleted_at` sea nulo. Las consultas operativas excluyen los registros eliminados. Las consultas históricas conservan las referencias por ID.
+- La migración 12 agrega el catálogo de formas de pago y registra la forma elegida junto con su nombre y recargo en cada cobro nuevo. Conserva los medios contables existentes para clasificar Caja. Las formas personalizadas usan el grupo virtual de transferencias para la agregación y preservan su identidad y nombre propios en movimientos e historial. La preferencia del comercio puede apuntar a una forma del catálogo.
 - El respaldo manual usa una instantánea de SQLite. La copia diaria se hace al abrir MyDesk o durante su uso, en la carpeta externa elegida. La restauración valida una copia temporal, actualiza su esquema si corresponde y guarda una copia de recuperación antes de reemplazar la base. Se aplica en el próximo inicio.
 - El empaquetado futuro combina el build de Vite y el backend de Electron en un instalador de Windows. La aplicación distribuida debe arrancar sin servidor de desarrollo y funcionar offline. La herramienta de empaquetado se define en la fase de distribución.

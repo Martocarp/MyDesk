@@ -1,5 +1,5 @@
 const { clipboard, ipcMain, nativeImage, shell } = require('electron')
-const { paymentMethods } = require('./commercial-values.cjs')
+const { createPaymentMethods } = require('./payment-methods.cjs')
 const { hashSecret, matchesSecret, issueRecoveryCode } = require('./access-hash.cjs')
 const { createRecovery } = require('./access-recovery.cjs')
 
@@ -39,15 +39,19 @@ function normalizeLogo(bytes) {
 
 function registerAccessIpc(database, assertTrustedSender) {
   const recovery = createRecovery(database)
+  const paymentMethods = createPaymentMethods(database)
   const exists = database.prepare('SELECT 1 FROM business WHERE id = 1')
   const credentials = database.prepare('SELECT password_salt, password_hash FROM business WHERE id = 1')
-  const profile = database.prepare('SELECT name, category, theme, logo_png, preferred_payment AS preferredPayment FROM business WHERE id = 1')
+  const profile = database.prepare(`
+    SELECT name, category, theme, logo_png, COALESCE(preferred_payment_id, preferred_payment) AS preferredPayment FROM business WHERE id = 1
+  `)
   const insert = database.prepare(`
     INSERT INTO business (id, name, category, theme, logo_png, password_salt, password_hash, recovery_salt, recovery_hash)
     VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING
   `)
   const updateProfile = database.prepare(`
     UPDATE business SET name = ?, category = ?, theme = ?, preferred_payment = COALESCE(?, preferred_payment),
+      preferred_payment_id = COALESCE(?, preferred_payment_id),
       logo_png = CASE WHEN ? THEN ? ELSE logo_png END WHERE id = 1
   `)
   const updatePassword = database.prepare(`
@@ -81,6 +85,7 @@ function registerAccessIpc(database, assertTrustedSender) {
 
   function readProfile() {
     const { logo_png: logo, ...details } = profile.get()
+    if (!paymentMethods.find(details.preferredPayment)?.active) details.preferredPayment = 'cash'
     return { ...details, currency: 'ARS', logo: logo ? `data:image/png;base64,${Buffer.from(logo).toString('base64')}` : null }
   }
 
@@ -169,11 +174,12 @@ function registerAccessIpc(database, assertTrustedSender) {
   function saveProfile(input) {
     const details = readProfileInput(input)
     if (details.ok === false) return details
-    const preferredPayment = input.preferredPayment ?? null
-    if (preferredPayment !== null && !paymentMethods.has(preferredPayment)) {
+    const preferredPayment = paymentMethods.find(input.preferredPayment)
+    if (input.preferredPayment != null && !preferredPayment?.active) {
       return failure('Elegí un medio de pago válido.', 'preferredPayment')
     }
-    updateProfile.run(details.name, details.category, details.theme, preferredPayment, Number(details.changeLogo), details.logoPng)
+    updateProfile.run(details.name, details.category, details.theme, preferredPayment?.ledgerMethod ?? null,
+      preferredPayment?.id ?? null, Number(details.changeLogo), details.logoPng)
     return { ok: true, business: readProfile() }
   }
 

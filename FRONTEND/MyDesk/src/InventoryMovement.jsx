@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Modal from './Modal.jsx'
 
 const amount = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' })
 const quantity = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 })
@@ -6,7 +7,6 @@ const date = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: '
 const labels = { initial: 'Alta', restock: 'Reposición', adjustment: 'Ajuste', sale: 'Venta' }
 
 export default function InventoryMovement({ editor, onClose, onSave }) {
-  const dialogRef = useRef(null)
   const operationKey = useRef(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -14,12 +14,6 @@ export default function InventoryMovement({ editor, onClose, onSave }) {
   const [more, setMore] = useState(false)
   const { type, item } = editor
   const history = type === 'history'
-
-  useEffect(() => {
-    const dialog = dialogRef.current
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
 
   useEffect(() => {
     if (!history) return
@@ -33,11 +27,6 @@ export default function InventoryMovement({ editor, onClose, onSave }) {
     }).catch(() => { if (current) setError('No se pudo leer el historial.') })
     return () => { current = false }
   }, [history, item.id])
-
-  function close() {
-    dialogRef.current.close()
-    onClose()
-  }
 
   async function loadMore() {
     setBusy(true)
@@ -65,10 +54,8 @@ export default function InventoryMovement({ editor, onClose, onSave }) {
     try {
       operationKey.current ??= crypto.randomUUID()
       const result = await window.mydesk.restockInventory({ ...input, itemId: item.id, operationKey: operationKey.current })
-      if (result.ok) {
-        dialogRef.current.close()
-        onSave(result.item)
-      } else setError(result.message)
+      if (result.ok) onSave(result.item)
+      else setError(result.message)
     } catch {
       setError('No se pudo registrar la reposición.')
     } finally {
@@ -77,18 +64,16 @@ export default function InventoryMovement({ editor, onClose, onSave }) {
   }
 
   return (
-    <dialog ref={dialogRef} className="inventory-dialog" aria-labelledby="movement-title"
-      onCancel={(event) => { event.preventDefault(); if (!busy) close() }}>
-      <form onSubmit={submit}>
-        <header className="inventory-dialog-header">
-          <h2 id="movement-title">{history ? 'Historial de inventario' : 'Reponer stock'}</h2>
+    <Modal title={history ? 'Historial de inventario' : 'Reponer stock'} busy={busy} onClose={onClose} warnOnChanges={!history}
+      subtitle={<>
           <p className="inventory-meta">Código {item.sku}</p>
           {history && (
             <p className="inventory-meta">{item.costUpdatedAt
               ? `Última actualización de costo · ${date.format(new Date(item.costUpdatedAt.replace(' ', 'T') + 'Z'))}`
               : 'Última actualización de costo · Sin fecha registrada'}</p>
           )}
-        </header>
+      </>}>
+      {requestClose => <form onSubmit={submit}>
         <div className="inventory-dialog-body">
           {history ? (
             <>
@@ -120,10 +105,10 @@ export default function InventoryMovement({ editor, onClose, onSave }) {
           {error && <p className="inventory-error" role="alert">{error}</p>}
         </div>
         <footer className="inventory-dialog-footer">
-          <button type="button" className="inventory-secondary" disabled={busy} onClick={close}>{history ? 'Cerrar' : 'Cancelar'}</button>
+          <button type="button" className="inventory-secondary" disabled={busy} onClick={requestClose}>{history ? 'Cerrar' : 'Cancelar'}</button>
           {!history && <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Registrar reposición'}</button>}
         </footer>
-      </form>
-    </dialog>
+      </form>}
+    </Modal>
   )
 }

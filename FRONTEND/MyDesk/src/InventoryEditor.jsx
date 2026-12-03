@@ -1,28 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import InventoryProductForm from './InventoryProductForm.jsx'
+import Modal from './Modal.jsx'
 
 export default function InventoryEditor({ editor, options, onClose, onSave }) {
-  const dialogRef = useRef(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const { type, item } = editor
   const isProduct = type === 'product'
   const title = isProduct ? 'Editar producto' : item ? 'Editar categoría' : 'Nueva categoría'
-  const heading = <header className="inventory-dialog-header"><h2 id="inventory-editor-heading">{title}</h2></header>
-
-  useEffect(() => {
-    const dialog = dialogRef.current
-    dialog.showModal()
-    dialog.querySelector('[name="name"]').focus({ preventScroll: true })
-    return () => dialog.close()
-  }, [])
 
   async function saveCategory(event) {
     event.preventDefault()
     if (busy) return
     const data = new FormData(event.currentTarget)
     const input = { name: data.get('name') }
-    if (item) Object.assign(input, { id: item.id, active: data.has('active') })
+    if (item) input.id = item.id
     setBusy(true)
     setError(null)
     try {
@@ -37,33 +29,26 @@ export default function InventoryEditor({ editor, options, onClose, onSave }) {
   }
 
   return (
-    <dialog ref={dialogRef} className="inventory-dialog" aria-labelledby="inventory-editor-heading"
-      onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
-      {isProduct ? (
-        <InventoryProductForm product={item} options={options} heading={heading} onSave={onSave} onCancel={onClose} onBusy={setBusy} />
+    <Modal title={title} busy={busy} onClose={onClose} warnOnChanges>
+      {requestClose => isProduct ? (
+        <InventoryProductForm product={item} options={options} onSave={onSave} onCancel={requestClose} onBusy={setBusy} />
       ) : (
         <form onSubmit={saveCategory} aria-busy={busy}>
-          {heading}
           <div className="inventory-dialog-body">
             <fieldset className="inventory-fields inventory-fields-single" disabled={busy}>
               <label className="inventory-field">
                 Nombre de la categoría
-                <input name="name" maxLength={100} defaultValue={item?.name} aria-invalid={Boolean(error)} required />
+                <input name="name" maxLength={100} defaultValue={item?.name} aria-invalid={Boolean(error)} required autoFocus />
               </label>
-              {item && (
-                <label className="inventory-check">
-                  <input type="checkbox" name="active" defaultChecked={Boolean(item.active)} /> Categoría activa
-                </label>
-              )}
             </fieldset>
             {error && <p className="inventory-error" role="alert">{error}</p>}
           </div>
           <footer className="inventory-dialog-footer">
-            <button type="button" className="inventory-secondary" disabled={busy} onClick={onClose}>Cancelar</button>
+            <button type="button" className="inventory-secondary" disabled={busy} onClick={requestClose}>Cancelar</button>
             <button type="submit" className="primary-button" disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</button>
           </footer>
         </form>
       )}
-    </dialog>
+    </Modal>
   )
 }

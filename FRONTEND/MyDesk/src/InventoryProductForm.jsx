@@ -5,12 +5,12 @@ const money = (value) => value.toFixed(2).replace('.', ',')
 const decimal = (value) => value == null ? '' : String(value).replace('.', ',')
 const number = (value) => Number(value.trim().replace(',', '.'))
 
-function Field({ name, label, draft, change, error, numeric, maxLength, placeholder, required }) {
+function Field({ name, label, draft, change, error, numeric, maxLength, placeholder, required, autoFocus }) {
   return (
     <label className="inventory-field">
       {label}
       <input name={name} value={draft[name]} maxLength={maxLength} inputMode={numeric ? 'decimal' : undefined}
-        placeholder={placeholder} required={required} aria-invalid={error === name}
+        placeholder={placeholder} required={required} aria-invalid={error === name} autoFocus={autoFocus}
         onChange={(event) => change(name, event.target.value)} />
     </label>
   )
@@ -30,7 +30,7 @@ function Choice({ name, label, options, value, error, change, addLabel, optional
   )
 }
 
-export default function InventoryProductForm({ options, product, categoryId, onSave, onCancel, onBusy, heading }) {
+export default function InventoryProductForm({ options, product, categoryId, onSave, onCancel, onBusy }) {
   const [draft, setDraft] = useState(() => ({
     sku: product?.sku ?? '', name: product?.name ?? '', brand: product?.brand ?? '',
     cost: money(product?.cost ?? 0), price: money(product?.price ?? 0),
@@ -97,11 +97,10 @@ export default function InventoryProductForm({ options, product, categoryId, onS
   const fields = { draft, change, error: error?.field }
   return (
     <form className="inventory-product-form" onSubmit={submit} aria-busy={busy}>
-      {heading}
       <div className="inventory-dialog-body">
         <fieldset className="inventory-fields" disabled={busy}>
           <Field {...fields} name="sku" label="Código (opcional)" maxLength={64} placeholder="Automático si lo dejás vacío" />
-          <Field {...fields} name="name" label="Nombre" maxLength={120} required />
+          <Field {...fields} name="name" label="Nombre" maxLength={120} required autoFocus={Boolean(product)} />
           <Field {...fields} name="brand" label="MARCA" maxLength={80} />
           <Field {...fields} name="cost" label="Costo unitario" numeric maxLength={13} required />
           <Field {...fields} name="price" label="Precio de venta" numeric maxLength={13} required />

@@ -1,0 +1,14 @@
+.app-modal[open], .app-modal-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-modal-content form { min-height: 0; }
+.app-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.app-modal .app-modal-header h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.app-modal-close { font-size: 22px; line-height: 1; flex: none; }
+.app-modal-discard { padding: 12px 24px; background: #fff5df; color: #774815; }
+.app-modal-discard p { margin: 0 0 8px; }
+.app-modal-discard > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-modal-content[inert] { opacity: 0.5; }

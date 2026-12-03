@@ -14,27 +14,27 @@ const itemColumns = `
 
 function createInventoryRepository(database) {
   const nextId = database.prepare('UPDATE inventory_ids SET last_id = last_id + 1 WHERE entity = ? RETURNING last_id')
-  const categories = database.prepare('SELECT id, name, active FROM inventory_categories')
-  const categoryById = database.prepare('SELECT id, name, active FROM inventory_categories WHERE id = ?')
+  const categories = database.prepare('SELECT id, name, active FROM inventory_categories WHERE deleted_at IS NULL')
+  const categoryById = database.prepare('SELECT id, name, active FROM inventory_categories WHERE id = ? AND deleted_at IS NULL')
   const categoryProducts = database.prepare(`
-    SELECT id, revision, active FROM inventory_products WHERE category_id = ?
-    UNION
-    SELECT p.id, p.revision, p.active FROM inventory_items i JOIN inventory_products p ON p.id = i.product_id
-    WHERE i.category_id = ? AND i.retired = 0
+    SELECT DISTINCT p.id, p.revision, p.category_id AS categoryId
+    FROM inventory_items i JOIN inventory_products p ON p.id = i.product_id
+    WHERE COALESCE(i.category_id, p.category_id) = ? AND i.deleted_at IS NULL AND p.deleted_at IS NULL
+    ORDER BY p.id
   `)
   const insertCategory = database.prepare(`
     INSERT INTO inventory_categories (id, name, name_key) VALUES (?, ?, ?) RETURNING id, name, active
   `)
   const updateCategory = database.prepare(`
-    UPDATE inventory_categories SET name = ?, name_key = ?, active = ? WHERE id = ? RETURNING id, name, active
+    UPDATE inventory_categories SET name = ?, name_key = ? WHERE id = ? RETURNING id, name, active
   `)
   const formats = database.prepare('SELECT id, name FROM inventory_formats ORDER BY name_key')
   const formatById = database.prepare('SELECT id FROM inventory_formats WHERE id = ?')
   const formatByKey = database.prepare('SELECT id FROM inventory_formats WHERE name_key = ?')
   const insertFormat = database.prepare('INSERT INTO inventory_formats (name, name_key) VALUES (?, ?) RETURNING id')
   const measureById = database.prepare('SELECT id, name, fractional FROM inventory_measures WHERE id = ?')
-  const products = database.prepare(`SELECT ${productColumns} FROM inventory_products`)
-  const productById = database.prepare(`SELECT ${productColumns} FROM inventory_products WHERE id = ?`)
+  const products = database.prepare(`SELECT ${productColumns} FROM inventory_products WHERE deleted_at IS NULL`)
+  const productById = database.prepare(`SELECT ${productColumns} FROM inventory_products WHERE id = ? AND deleted_at IS NULL`)
   const insertProduct = database.prepare(`
     INSERT INTO inventory_products (id, category_id, measure_id, name, description, brand, attribute_one, attribute_two, active)
     VALUES ($id, $categoryId, $measureId, $name, '', $brand, '', '', $active)
@@ -45,10 +45,10 @@ function createInventoryRepository(database) {
       brand = $brand, active = $active, revision = revision + 1
     WHERE id = $id RETURNING ${productColumns}
   `)
-  const items = database.prepare(`SELECT ${itemColumns} FROM inventory_items ORDER BY id`)
-  const itemsByProduct = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE product_id = ? ORDER BY id`)
-  const itemById = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE id = ?`)
-  const skuExists = database.prepare('SELECT 1 FROM inventory_items WHERE sku_key = ?')
+  const items = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE deleted_at IS NULL ORDER BY id`)
+  const itemsByProduct = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE product_id = ? AND deleted_at IS NULL ORDER BY id`)
+  const itemById = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE id = ? AND deleted_at IS NULL`)
+  const skuExists = database.prepare('SELECT 1 FROM inventory_items WHERE sku_key = ? AND deleted_at IS NULL')
   const insertItem = database.prepare(`
     INSERT INTO inventory_items (id, product_id, value_one, value_two, variant_key, sku, sku_key,
       cost_cents, price_cents, stock_units, minimum_units, cost_updated_at, active, name, brand, category_id, measure_id, format_id, format_reference)
@@ -81,44 +81,24 @@ function createInventoryRepository(database) {
     FROM inventory_movements WHERE item_id = ? AND id < ? ORDER BY id DESC LIMIT 100
   `)
 
-  const itemHistory = database.prepare(`
-    SELECT 1 FROM inventory_movements WHERE item_id = ?
-    UNION ALL SELECT 1 FROM sale_lines WHERE item_id = ? LIMIT 1
-  `)
-  const productWithStockOrHistory = database.prepare(`
-    SELECT 1 FROM inventory_items i WHERE i.product_id = ? AND (
-      i.stock_units > 0 OR EXISTS (SELECT 1 FROM inventory_movements m WHERE m.item_id = i.id)
-      OR EXISTS (SELECT 1 FROM sale_lines l WHERE l.item_id = i.id)
-    ) LIMIT 1
-  `)
-  const deactivateItem = database.prepare('UPDATE inventory_items SET active = 0 WHERE id = ?')
-  const removeItem = database.prepare('DELETE FROM inventory_items WHERE id = ?')
-  const removeProductItems = database.prepare('DELETE FROM inventory_items WHERE product_id = ?')
-  const removeProduct = database.prepare('DELETE FROM inventory_products WHERE id = ?')
-  const retireProduct = database.prepare('UPDATE inventory_products SET active = 0, revision = revision + 1 WHERE id = ?')
-  const updateAfterItemRemoval = database.prepare(`
-    UPDATE inventory_products SET revision = revision + 1,
-      active = active AND EXISTS (SELECT 1 FROM inventory_items WHERE product_id = inventory_products.id AND active = 1)
-    WHERE id = ?
-  `)
-  const removeCategory = database.prepare('DELETE FROM inventory_categories WHERE id = ?')
-  const retireCategory = database.prepare('UPDATE inventory_categories SET active = 0 WHERE id = ?')
-  const categoryReferences = database.prepare(`
-    SELECT 1 FROM inventory_products WHERE category_id = ?
-    UNION ALL SELECT 1 FROM inventory_items WHERE category_id = ? LIMIT 1
-  `)
+  const setItemActive = database.prepare('UPDATE inventory_items SET active = ?, retired = CASE WHEN ? THEN 0 ELSE retired END WHERE id = ?')
+  const setProductActive = database.prepare('UPDATE inventory_products SET active = ?, revision = revision + 1 WHERE id = ?')
+  const deleteItem = database.prepare('UPDATE inventory_items SET active = 0, deleted_at = CURRENT_TIMESTAMP WHERE id = ?')
+  const deleteProduct = database.prepare('UPDATE inventory_products SET active = 0, deleted_at = CURRENT_TIMESTAMP, revision = revision + 1 WHERE id = ?')
+  const deleteCategory = database.prepare('UPDATE inventory_categories SET active = 0, deleted_at = CURRENT_TIMESTAMP WHERE id = ?')
+  const setCategoryActive = database.prepare('UPDATE inventory_categories SET active = ? WHERE id = ?')
 
   return {
-    transaction: (action) => transaction(database, action),
+    transaction: (action, writable) => transaction(database, action, writable),
     list: () => transaction(database, () => ({
       categories: categories.all(), formats: formats.all(), products: products.all(), items: items.all(),
     }), false),
     options: () => ({ categories: categories.all(), formats: formats.all() }),
     findCategory: (id) => categoryById.get(id),
-    categoryProducts: (id) => categoryProducts.all(id, id),
-    hasActiveProducts: (id) => categoryProducts.all(id, id).some(product => product.active),
+    categoryProducts: (id) => categoryProducts.all(id),
     addCategory: (name, key) => insertCategory.get(nextId.get('category').last_id, name, key),
-    renameCategory: (id, name, key, active) => updateCategory.get(name, key, active, id),
+    renameCategory: (id, name, key) => updateCategory.get(name, key, id),
+    setCategoryActive: (id, active) => setCategoryActive.run(active, id),
     findMeasure: (id) => measureById.get(id),
     findFormat: (id) => formatById.get(id),
     getOrCreateFormat: (name, key) => formatByKey.get(key) ?? insertFormat.get(name, key),
@@ -142,21 +122,11 @@ function createInventoryRepository(database) {
     ),
     history: (id, before) => movementHistory.all(id, before),
     hasSku: (sku) => Boolean(skuExists.get(sku)),
-    hasItemHistory: (id) => Boolean(itemHistory.get(id, id)),
-    hasProductStockOrHistory: (id) => Boolean(productWithStockOrHistory.get(id)),
-    removeItem: (item, retire) => {
-      (retire ? deactivateItem : removeItem).run(item.id)
-      updateAfterItemRemoval.run(item.productId)
-    },
-    removeProduct: (id, hasHistory) => {
-      if (hasHistory) {
-        retireProduct.run(id)
-      } else {
-        removeProductItems.run(id)
-        removeProduct.run(id)
-      }
-    },
-    removeCategory: (id) => (categoryReferences.get(id, id) ? retireCategory : removeCategory).run(id),
+    setItemActive: (id, active) => setItemActive.run(active, active, id),
+    setProductActive: (id, active) => setProductActive.run(active, id),
+    deleteItem: (id) => deleteItem.run(id),
+    deleteProduct: (id) => deleteProduct.run(id),
+    deleteCategory: (id) => deleteCategory.run(id),
   }
 }
 

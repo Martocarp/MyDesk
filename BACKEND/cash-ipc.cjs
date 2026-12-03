@@ -7,6 +7,7 @@ function registerCashIpc(database, assertAccess) {
   const handlers = {
     'cash:get': cash.getCash, 'cash:open': cash.openCash, 'cash:movement': cash.addMovement,
     'cash:close': cash.closeCash, 'cash:session': cash.getSession, 'cash:history': cash.listSessions,
+    'cash:day-movements': cash.getDayMovements,
   }
   for (const [channel, action] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, input) => {

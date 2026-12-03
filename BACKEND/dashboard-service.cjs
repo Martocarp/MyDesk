@@ -56,7 +56,9 @@ function createDashboardService(database, repository) {
           byProduct.set(line.productId, product)
         }
       }
-      for (const payment of payments) add(byMethod, payment.method, payment.amount)
+      for (const payment of payments) {
+        add(byMethod, JSON.stringify([payment.method, payment.methodName]), payment.amount)
+      }
       const total = sales.reduce((sum, sale) => sum + sale.total, 0)
       const cost = lines.reduce((sum, line) => sum + line.cost, 0)
       const byProductRows = [...byProduct.values()]
@@ -76,7 +78,10 @@ function createDashboardService(database, repository) {
         categories: top([...byCategory].map(([name, amount]) => ({ name, amount })), 'amount'),
         bestSelling: top(byProductRows, 'quantity'),
         mostProfitable: top(byProductRows, 'profit'),
-        methods: [...byMethod].map(([method, amount]) => ({ method, amount })),
+        methods: [...byMethod].map(([key, amount]) => {
+          const [method, methodName] = JSON.parse(key)
+          return { method, methodName, amount }
+        }),
         alerts: { low, stale: alerts.filter(item => item.stale), lowRotation, debts },
       }
     }, false))

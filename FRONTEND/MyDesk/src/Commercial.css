@@ -31,4 +31,3 @@
 .sale-detail[open] summary::before { transform: rotate(90deg); }
 .sale-detail summary span { color: var(--muted); font-size: 13px; }
 .sale-detail[open] summary { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.sale-cancel { margin-top: 16px; }

@@ -9,6 +9,8 @@ function registerInventoryIpc(database, assertInventoryAccess) {
     'inventory:options': inventory.options,
     'inventory:save-category': inventory.saveCategory,
     'inventory:save-product': inventory.saveProduct,
+    'inventory:set-active': inventory.setActive,
+    'inventory:preview-deletion': inventory.previewDeletion,
     'inventory:delete-product': inventory.deleteProduct,
     'inventory:delete-category': inventory.deleteCategory,
     'inventory:restock': inventory.restock,

@@ -23,22 +23,28 @@ Alcance confirmado por el usuario. El estado de implementación se registra en [
 - El código puede ingresarse manualmente. Si queda vacío, MyDesk genera un código interno único. Los códigos de barras existentes siguen disponibles para búsqueda y ventas.
 - La marca es opcional y se puede buscar desde Inventario.
 - Los formatos son reutilizables y se identifican por su nombre normalizado. La referencia opcional admite hasta tres decimales y describe la presentación. El stock, su precisión y los importes se gestionan por separado.
-- Una eliminación individual solo borra físicamente productos sin ventas ni movimientos asociados. Si existe historial, MyDesk ofrece un retiro explícito en una segunda confirmación. Una eliminación de categoría conserva inactivos los registros con stock o historial y borra los registros vacíos que carecen de ambos.
+- **Desactivar** retira temporalmente el registro de las operaciones. **Reactivar** restablece su disponibilidad. Una categoría inactiva impide editar, reponer y vender sus productos. Al reactivarla, los productos desactivados individualmente siguen inactivos.
+- **Eliminar** requiere confirmación y retira definitivamente el registro del catálogo, con el stock que tenía al momento de la baja conservado en SQLite. La categoría y sus productos asociados se retiran en la misma transacción. Las ventas, cobros, movimientos, costos y demás registros históricos siguen vinculados a sus IDs originales. Los productos no disponibles de un carrito pendiente quedan excluidos de los importes y deben quitarse antes de confirmar.
+- **Reutilizar parámetros** permite dar de alta un producto con el mismo código o una categoría con el mismo nombre de un registro eliminado. Los registros nuevos reciben un ID propio y empiezan con sus propios datos. La unicidad se mantiene entre registros activos e inactivos.
 - Precio y margen editables en ambos sentidos. El margen se calcula sobre el precio de venta. Si cambia el costo de adquisición, se conserva el precio de venta y se recalcula el margen. El costo de existencias se calcula por promedio ponderado y los costos históricos de ventas se conservan.
 - Ajustes de stock o costo con motivo obligatorio y reposiciones manuales con cantidad, costo y motivo. Historial de movimientos. Se bloquean las ventas con stock insuficiente.
 
 ## Ventas y deudores
 
-- Búsqueda y selección de productos, carrito independiente recuperable al reiniciar, edición de cantidades y eliminación de líneas. Descuento activable por checkbox, de porcentaje o importe fijo. Recargos opcionales y nota libre por venta.
-- Ticket corresponde a una venta cobrada. Deuda corresponde a mercadería entregada con saldo pendiente. Se admiten pagos mixtos en efectivo, transferencia y tarjeta. Cada pago puede asociar comprobantes PDF o imagen.
-- Historial de ventas en tarjetas desplegables y anulaciones con motivo obligatorio, conservando el registro histórico.
+- Búsqueda y selección de productos, carrito independiente recuperable al reiniciar, edición de cantidades, eliminación de líneas, descuento porcentual o fijo y nota libre. El recargo se calcula al cobrar según la forma elegida.
+- **Formas de pago** se administra desde Configuración. El nombre es único entre las habilitadas y el recargo admite cero y dos decimales. Las nuevas formas son virtuales. Efectivo permanece habilitado para mantener las operaciones físicas de Caja.
+- Ticket corresponde a una venta cobrada. Deuda corresponde a mercadería entregada con saldo pendiente. En pagos mixtos, cada recargo se aplica al importe base de su propio pago y se redondea a centavos. En un cobro posterior, solo el capital abonado reduce el saldo. Cada pago conserva el nombre, porcentaje e importe de recargo de ese momento y puede asociar comprobantes PDF o imagen. El recargo entra a Caja con el cobro y no representa una comisión.
+- **Historial** tiene acceso propio en la navegación principal. Muestra las ventas en tarjetas desplegables con paginación, comprobantes de pago y anulaciones con motivo obligatorio. Al registrar una venta desde Ventas, MyDesk abre su detalle en Historial.
 - Cada deuda es independiente y lleva un nombre libre. Admite pagos completos o parciales, saldo actualizado e historial con adjuntos por pago. El cobro posterior se registra una sola vez y no vuelve a mover el stock.
 
 ## Caja
 
 - Una caja abierta a la vez, con efectivo inicial, ingresos y egresos clasificados, cobros de ventas y deudas y pagos a proveedores. Distingue efectivo de otros medios.
+- **Dinero total** suma el efectivo registrado y el saldo neto de los movimientos virtuales registrados. El efectivo usa la apertura más los movimientos físicos de la sesión abierta, o el último efectivo contado si Caja está cerrada. Las aperturas de sesiones anteriores no se suman. Sin datos de liquidación, los cobros por tarjeta se informan por separado y quedan fuera del disponible.
+- **Caja del día** muestra la sesión abierta o el último cierre de la jornada. Su saldo teórico suma la apertura y los movimientos de la sesión en todos los medios. El arqueo sigue calculándose exclusivamente sobre el efectivo. La tabla de movimientos usa la fecha local e incluye todas las sesiones de ese día.
 - Ventas cobradas y cobros posteriores requieren una caja abierta. Se admite registrar deudas sin cobro con caja cerrada.
 - Cierre con arqueo, historial de sesiones y observación obligatoria ante sobrantes o faltantes. Las diferencias se registran en el cierre sin crear movimientos compensatorios ficticios. Cada movimiento se registra una sola vez.
+- La apertura, el registro de movimientos y el arqueo se confirman en modales. Los detalles de movimientos y sesiones se consultan en ventanas de lectura.
 
 ## Compras y proveedores
 

@@ -7,6 +7,7 @@ const { registerAccessIpc } = require('./access.cjs')
 const { registerInventoryIpc } = require('./inventory-ipc.cjs')
 const { registerCashIpc } = require('./cash-ipc.cjs')
 const { registerSalesIpc } = require('./sales-ipc.cjs')
+const { createPaymentMethods } = require('./payment-methods.cjs')
 const { registerDashboardIpc } = require('./dashboard-ipc.cjs')
 const { registerBackupsIpc } = require('./backups-ipc.cjs')
 const { applyRestore } = require('./backups.cjs')
@@ -166,6 +167,13 @@ app.whenReady().then(async () => {
   registerInventoryIpc(database, assertAccess)
   registerCashIpc(database, assertAccess)
   registerSalesIpc(database, assertAccess)
+  const paymentMethods = createPaymentMethods(database)
+  for (const [action, handler] of Object.entries({ list: paymentMethods.list, save: paymentMethods.save, status: paymentMethods.setStatus })) {
+    ipcMain.handle(`payment-methods:${action}`, (event, input) => {
+      assertAccess(event)
+      return handler(input)
+    })
+  }
   registerDashboardIpc(database, assertAccess)
   registerBackupsIpc(database, assertAccess, profile, path.join(__dirname, '..'))
 

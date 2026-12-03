@@ -11,7 +11,13 @@ const quantity = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 })
 const byName = (a, b) => collator.compare(a.name, b.name)
 const normalize = (value) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
 
-function ProductTable({ products, onEdit, onDelete, onMovement }) {
+function StatusAction({ item, type, onStatus }) {
+  const action = item.active ? 'Desactivar' : 'Reactivar'
+  return <button type="button" className="inventory-quiet"
+    aria-label={action + ' ' + type + ' ' + (item.displayName ?? item.name)} onClick={onStatus}>{action}</button>
+}
+
+function ProductTable({ products, onEdit, onDelete, onStatus, onMovement }) {
   return (
     <table className="inventory-table">
       <thead>
@@ -42,11 +48,12 @@ function ProductTable({ products, onEdit, onDelete, onMovement }) {
               <small>Mín. {quantity.format(product.minimumStock)}</small>
             </td>
             <td>
-              {!product.retired && <button type="button" className="inventory-quiet"
+              {product.active && !product.retired && <button type="button" className="inventory-quiet"
                 aria-label={'Editar producto ' + product.displayName} onClick={() => onEdit(product)}>Editar</button>}
+              <StatusAction item={product} type="producto" onStatus={() => onStatus(product)} />
               <button type="button" className="inventory-quiet inventory-remove"
                 aria-label={'Eliminar producto ' + product.displayName} onClick={() => onDelete(product)}>Eliminar</button>
-              <button type="button" className="inventory-quiet" onClick={() => onMovement('history', product)}>Historial</button>
+              {product.active && <button type="button" className="inventory-quiet" onClick={() => onMovement('history', product)}>Historial</button>}
               {product.active && <button type="button" className="inventory-quiet" onClick={() => onMovement('restock', product)}>Reponer</button>}
             </td>
           </tr>
@@ -55,8 +62,7 @@ function ProductTable({ products, onEdit, onDelete, onMovement }) {
     </table>
   )
 }
-
-function CategoryGroup({ category, products, open, filtered, onToggle, onEditCategory, onDeleteCategory, onEditProduct, onDeleteProduct, onNewProduct, onMovement }) {
+function CategoryGroup({ category, products, open, filtered, onToggle, onEditCategory, onDeleteCategory, onCategoryStatus, onEditProduct, onDeleteProduct, onProductStatus, onNewProduct, onMovement }) {
   const groupId = 'inventory-category-' + category.id
 
   return (
@@ -69,13 +75,14 @@ function CategoryGroup({ category, products, open, filtered, onToggle, onEditCat
             <small>{products.length} {products.length === 1 ? 'producto' : 'productos'}</small>
           </button>
         </h2>
-        <button type="button" className="inventory-quiet"
-          aria-label={'Editar categoría ' + category.name} onClick={onEditCategory}>Editar</button>
+        {Boolean(category.active) && <button type="button" className="inventory-quiet"
+          aria-label={'Editar categoría ' + category.name} onClick={onEditCategory}>Editar</button>}
+        <StatusAction item={category} type="categoría" onStatus={onCategoryStatus} />
         <button type="button" className="inventory-quiet inventory-remove"
           aria-label={'Eliminar categoría ' + category.name} onClick={onDeleteCategory}>Eliminar</button>
       </header>
       <div id={groupId} hidden={!open} className="inventory-group-content">
-        {products.length ? <ProductTable products={products} onEdit={onEditProduct} onDelete={onDeleteProduct} onMovement={onMovement} /> : (
+        {products.length ? <ProductTable products={products} onEdit={onEditProduct} onDelete={onDeleteProduct} onStatus={onProductStatus} onMovement={onMovement} /> : (
           <div className="inventory-group-empty">
             <p>{filtered ? 'No hay productos para los filtros seleccionados.' : 'Esta categoría todavía no tiene productos.'}</p>
             {Boolean(category.active) && <button type="button" className="inventory-quiet" onClick={onNewProduct}>Nuevo producto en esta categoría</button>}
@@ -146,11 +153,18 @@ export default function Inventory({ onNewProduct }) {
     setEditor({ type, item })
   }
 
-  function requestDeletion(type, item) {
-    const affected = type === 'category' ? catalog.products.filter(product => product.categoryId === item.id ||
-      product.items.some(entry => !entry.retired && entry.categoryId === item.id)) : []
+  async function requestDeletion(type, item) {
+    const input = type === 'category' ? { type, id: item.id } : { type, id: item.productId, itemId: item.id }
+    const pending = { input, name: item.displayName ?? item.name }
     setNotice('')
-    setDeletion({ type, item, productIds: affected.map(product => product.id), count: affected.reduce((sum, product) => sum + product.items.length, 0) })
+    setDeletion(pending)
+    let result
+    try {
+      result = await window.mydesk.previewInventoryDeletion(input)
+    } catch {
+      result = { ok: false, message: 'No se pudo comprobar el historial. Cerrá el aviso y volvé a intentar.' }
+    }
+    setDeletion(current => current === pending ? { ...pending, summary: result.item, error: result.message } : current)
   }
 
   async function refresh() {
@@ -165,20 +179,35 @@ export default function Inventory({ onNewProduct }) {
   }
 
   async function confirmDeletion() {
-    const { type, item, productIds } = deletion
+    const { input, summary } = deletion
+    if (!summary) return
+    const { type } = input
+    const confirmation = { ...input, confirmation: summary.confirmation }
     const result = type === 'category'
-      ? await window.mydesk.deleteInventoryCategory({ id: item.id, name: item.name, productIds })
-      : await window.mydesk.deleteInventoryProduct({ id: item.productId, itemId: item.id, revision: item.revision, retire: type === 'retirement' })
-    if (type === 'product' && result.retirementRequired) {
-      if (!item.active) return { ...result, message: 'Este producto ya está inactivo. Su historial impide eliminarlo definitivamente.' }
-      setDeletion({ ...deletion, type: 'retirement', message: result.message })
-      return
-    }
+      ? await window.mydesk.deleteInventoryCategory(confirmation)
+      : await window.mydesk.deleteInventoryProduct(confirmation)
     if (!result.ok) return result
     setDeletion(null)
-    setNotice(deletionMessages[type])
+    setNotice(type === 'category' ? 'Categoría eliminada definitivamente.' : 'Producto eliminado definitivamente.')
     await refresh()
     return result
+  }
+
+  async function changeStatus(type, item) {
+    const active = !item.active
+    const input = type === 'category' ? { type, id: item.id, active } : { type, id: item.productId, itemId: item.id, active }
+    try {
+      const result = await window.mydesk.setInventoryActive(input)
+      if (!result.ok) {
+        setNotice(result.message)
+        return
+      }
+      await refresh()
+      if (type === 'category') setNotice(active ? 'Categoría reactivada.' : 'Categoría desactivada. Sus productos quedan fuera del catálogo de ventas.')
+      else setNotice(active ? 'Producto reactivado.' : 'Producto desactivado.')
+    } catch {
+      setNotice('No se pudo cambiar el estado. Volvé a intentar.')
+    }
   }
 
   async function saved() {
@@ -267,34 +296,39 @@ export default function Inventory({ onNewProduct }) {
             open={!collapsed.has(category.id)} onToggle={() => toggleCategory(category.id)}
             onEditCategory={() => openEditor('category', category)}
             onDeleteCategory={() => requestDeletion('category', category)}
+            onCategoryStatus={() => changeStatus('category', category)}
             onEditProduct={product => openEditor('product', product)}
             onDeleteProduct={product => requestDeletion('product', product)}
+            onProductStatus={product => changeStatus('product', product)}
             onNewProduct={() => onNewProduct(category.id)} onMovement={openEditor} />
         ))}
       </div>
       {editor && (editor.type === 'history' || editor.type === 'restock'
         ? <InventoryMovement editor={editor} onClose={() => setEditor(null)} onSave={saved} />
         : <InventoryEditor editor={editor} options={catalog} onClose={() => setEditor(null)} onSave={saved} />)}
-      {deletion && (
-        <InventoryConfirm key={deletion.type} title={deletionTitles[deletion.type]}
-          description={<>
-            <p><strong>{deletion.item.displayName ?? deletion.item.name}</strong></p>
-            {deletion.type === 'category' && <>
-              <p>Productos afectados · {deletion.count}</p>
-              <p>Los productos con stock o historial quedarán inactivos. Los que estén vacíos y sin historial se eliminarán definitivamente.</p>
-            </>}
-            {deletion.type === 'product' && <p>Si el producto no tiene historial, se eliminará definitivamente junto con su stock actual.</p>}
-            {deletion.type === 'retirement' && <p>{deletion.message}</p>}
-          </>}
-          confirmLabel={deletion.type === 'retirement' ? 'Retirar del inventario' : undefined}
-          onClose={() => setDeletion(null)} onConfirm={confirmDeletion} />
-      )}
+      {deletion && <DeletionDialog deletion={deletion} onClose={() => setDeletion(null)} onConfirm={confirmDeletion} />}
     </div>
   )
 }
 
-const deletionTitles = { category: 'Eliminar categoría', product: 'Eliminar producto', retirement: 'Retirar producto' }
-const deletionMessages = {
-  category: 'Categoría retirada del inventario activo.', product: 'Producto eliminado definitivamente.',
-  retirement: 'Producto retirado. Se conservó su historial.',
+function DeletionDialog({ deletion, onClose, onConfirm }) {
+  const { input, name, summary, error } = deletion
+  const category = input.type === 'category'
+  const title = category ? '¿Eliminar definitivamente esta categoría?' : '¿Eliminar definitivamente este producto?'
+  return (
+    <InventoryConfirm title={title} onClose={onClose} onConfirm={onConfirm}
+      confirmLabel="Eliminar definitivamente" confirmDisabled={!summary}
+      description={<>
+        <p><strong>{summary?.name ?? name}</strong></p>
+        {error && <p className="inventory-error" role="alert">{error}</p>}
+        {!summary && !error && <p role="status">Consultando el inventario…</p>}
+        <p>{category ? 'Esta categoría y sus productos asociados dejarán de aparecer en el inventario y no podrán recuperarse desde MyDesk.'
+          : 'Este producto dejará de aparecer en el inventario y no podrá recuperarse desde MyDesk.'}</p>
+        {category && summary && <p>Productos afectados · {summary.count}</p>}
+        {summary?.stock > 0 && <p>Stock disponible que dejará de estar en el catálogo · {quantity.format(summary.stock)}</p>}
+        {category && summary?.stockedCount > 0 && <p>Productos con stock que dejará de estar disponible · {summary.stockedCount}</p>}
+        <p>{category ? 'Las ventas y los movimientos históricos asociados se conservarán.'
+          : 'Las ventas y los movimientos históricos asociados a este producto se conservarán.'}</p>
+      </>} />
+  )
 }

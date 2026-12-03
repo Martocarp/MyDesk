@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import BackupSettings from './BackupSettings.jsx'
-import { methods } from './commercial.js'
+import PaymentMethodsSettings from './PaymentMethodsSettings.jsx'
+import usePaymentMethods from './usePaymentMethods.js'
 import './Settings.css'
 
 const themes = [
@@ -49,6 +50,7 @@ function SettingsForm({ title, label, onSave, children }) {
 }
 
 export default function Settings({ business, onUpdate, onSignOut, onInventory }) {
+  const paymentMethods = usePaymentMethods()
   const [removeLogo, setRemoveLogo] = useState(false)
   const [logoVersion, setLogoVersion] = useState(0)
   const [passwordVersion, setPasswordVersion] = useState(0)
@@ -117,13 +119,14 @@ export default function Settings({ business, onUpdate, onSignOut, onInventory })
         <div className="field-grid">
           <label className="inventory-field">
             Medio de pago predeterminado
-            <select name="preferredPayment" defaultValue={business.preferredPayment}>
-              {methods.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
+            {paymentMethods.rows && <select name="preferredPayment" defaultValue={business.preferredPayment}>
+              {paymentMethods.rows.filter(method => method.active).map(method => <option key={method.id} value={method.id}>{method.name}</option>)}
+            </select>}
           </label>
           <p className="settings-note">Moneda del comercio · {business.currency}</p>
         </div>
       </SettingsForm>
+      <PaymentMethodsSettings {...paymentMethods} />
 
       <SettingsForm title="Acceso local" label="Cambiar contraseña" onSave={savePassword}>
         <div className="settings-passwords" key={passwordVersion}>

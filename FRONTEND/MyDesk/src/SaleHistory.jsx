@@ -1,26 +1,29 @@
 import { useEffect, useState } from 'react'
-import { methods, money, quantity, timestamp } from './commercial.js'
+import { methods, money, percent, quantity, timestamp } from './commercial.js'
+import Modal from './Modal.jsx'
 
 const methodName = Object.fromEntries(methods)
 
-function SaleCard({ sale, debtOnly, cashOpen, onPayment, onCancel }) {
+function SaleCard({ sale, saleId, debtOnly, cashOpen, onPayment, onCancel }) {
   const [reason, setReason] = useState('')
   const [canceling, setCanceling] = useState(false)
   const [error, setError] = useState('')
+  const [cancelError, setCancelError] = useState('')
   const [busy, setBusy] = useState(false)
   const label = sale.type === 'debt' ? sale.debtor : 'Ticket'
   const state = sale.canceledAt ? 'Anulada' : (sale.balance > 0 ? 'Saldo pendiente' : 'Cobrada')
 
   async function cancel(event) {
     event.preventDefault()
-    setError('')
+    if (busy) return
+    setCancelError('')
     setBusy(true)
     try {
       const result = await window.mydesk.cancelSale({ saleId: sale.id, reason })
       if (result.ok) { setCanceling(false); onCancel(result.data) }
-      else setError(result.message)
+      else setCancelError(result.message)
     } catch {
-      setError('No se pudo anular la venta.')
+      setCancelError('No se pudo anular la venta.')
     } finally {
       setBusy(false)
     }
@@ -37,7 +40,7 @@ function SaleCard({ sale, debtOnly, cashOpen, onPayment, onCancel }) {
   }
 
   return (
-    <details className="commercial-panel sale-detail">
+    <details className="commercial-panel sale-detail" open={sale.id === saleId || undefined}>
       <summary>
         <strong>{label} · #{sale.id}</strong><span>{timestamp(sale.createdAt)}</span>
         <span>{state}</span><strong>{money(debtOnly ? sale.balance : sale.total)}</strong>
@@ -57,7 +60,10 @@ function SaleCard({ sale, debtOnly, cashOpen, onPayment, onCancel }) {
         <ul className="commercial-list">
           {sale.payments.map(payment => (
             <li key={payment.id} className="commercial-line">
-              <span>{methodName[payment.method]} · {money(payment.amount)}</span>
+              <span>{payment.methodName ?? methodName[payment.method]} · {money(payment.amount)}
+                {payment.rate > 0 && <small className="commercial-muted"> · Base {money(payment.amount - payment.surcharge)}
+                  {' · Recargo '}{percent(payment.rate)} ({money(payment.surcharge)})</small>}
+              </span>
               <span className="commercial-muted">{timestamp(payment.createdAt)}</span>
               {payment.attachmentName && <button type="button" className="inventory-quiet"
                 onClick={() => saveAttachment(payment.id)}>Guardar {payment.attachmentName}</button>}
@@ -71,27 +77,36 @@ function SaleCard({ sale, debtOnly, cashOpen, onPayment, onCancel }) {
           {sale.balance > 0 && <button type="button" className="primary-button" disabled={!cashOpen}
             onClick={() => onPayment(sale)}>Cobrar deuda</button>}
           {sale.balance > 0 && !cashOpen && <span className="commercial-muted">Abrí Caja para cobrar.</span>}
-          {!canceling && <button type="button" className="inventory-secondary" onClick={() => setCanceling(true)}>Anular venta</button>}
+          {!canceling && <button type="button" className="inventory-secondary" onClick={() => {
+            setReason('')
+            setCancelError('')
+            setCanceling(true)
+          }}>Anular venta</button>}
         </div>
       )}
       {canceling && (
-        <form className="commercial-form sale-cancel" onSubmit={cancel}>
-          <label className="inventory-field">Motivo de anulación
-            <textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={250} required />
-          </label>
-          <p className="commercial-muted">La venta quedará anulada y con regularización pendiente de Inventario y Caja.</p>
-          <div className="commercial-actions">
-            <button type="button" className="inventory-secondary" disabled={busy} onClick={() => setCanceling(false)}>Cancelar</button>
-            <button type="submit" className="primary-button" disabled={busy}>Confirmar anulación</button>
-          </div>
-        </form>
+        <Modal title={`Anular venta #${sale.id}`} compact busy={busy} warnOnChanges onClose={() => setCanceling(false)}>
+          {requestClose => <form onSubmit={cancel} aria-busy={busy}>
+            <div className="inventory-dialog-body">
+              <label className="inventory-field">Motivo de anulación
+                <textarea value={reason} onChange={event => setReason(event.target.value)} maxLength={250} required autoFocus disabled={busy} />
+              </label>
+              <p className="commercial-muted">La venta quedará anulada y con regularización pendiente de Inventario y Caja.</p>
+              {cancelError && <p role="alert" className="inventory-error">{cancelError}</p>}
+            </div>
+            <footer className="inventory-dialog-footer">
+              <button type="button" className="inventory-secondary" disabled={busy} onClick={requestClose}>Cancelar</button>
+              <button type="submit" className="inventory-danger" disabled={busy}>Confirmar anulación</button>
+            </footer>
+          </form>}
+        </Modal>
       )}
       {error && <p role="alert" className="inventory-error">{error}</p>}
     </details>
   )
 }
 
-export default function SaleHistory({ debtOnly, cashOpen, onPayment }) {
+export default function SaleHistory({ saleId, debtOnly, cashOpen, onPayment }) {
   const [rows, setRows] = useState(null)
   const [hasMore, setHasMore] = useState(false)
   const [error, setError] = useState('')
@@ -128,7 +143,7 @@ export default function SaleHistory({ debtOnly, cashOpen, onPayment }) {
       {error && <p role="alert" className="inventory-error">{error}</p>}
       {!rows && !error && <p role="status">Consultando ventas…</p>}
       {rows?.length === 0 && <p className="commercial-panel">{debtOnly ? 'Todavía no hay deudas pendientes.' : 'Todavía no hay ventas registradas.'}</p>}
-      {rows?.map(sale => <SaleCard key={sale.id} sale={sale} debtOnly={debtOnly} cashOpen={cashOpen} onPayment={onPayment}
+      {rows?.map(sale => <SaleCard key={sale.id} sale={sale} saleId={saleId} debtOnly={debtOnly} cashOpen={cashOpen} onPayment={onPayment}
         onCancel={(updated) => setRows(previous => debtOnly ? previous.filter(entry => entry.id !== updated.id)
           : previous.map(entry => entry.id === updated.id ? updated : entry))} />)}
       {hasMore && <button className="inventory-secondary" type="button" disabled={loading} onClick={more}>Ver ventas anteriores</button>}

@@ -2,6 +2,7 @@ const { mkdirSync } = require('node:fs')
 const { dirname } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
 const inventoryMigration = require('./inventory-migration.cjs')
+const inventoryDeletionMigration = require('./inventory-deletion-migration.cjs')
 const cashMigration = require('./cash-migration.cjs')
 const salesMigration = require('./sales-migration.cjs')
 
@@ -88,6 +89,30 @@ const migrations = [
   ALTER TABLE inventory_items ADD COLUMN format_id INTEGER REFERENCES inventory_formats(id);
   ALTER TABLE inventory_items ADD COLUMN format_reference INTEGER
     CHECK (format_reference IS NULL OR (format_reference BETWEEN 1 AND 9999999999999 AND format_id IS NOT NULL))`,
+  inventoryDeletionMigration,
+  `CREATE TABLE payment_methods (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+    name_key TEXT NOT NULL,
+    ledger_method TEXT NOT NULL CHECK (ledger_method IN ('cash', 'transfer', 'card')),
+    rate INTEGER NOT NULL DEFAULT 0 CHECK (rate BETWEEN 0 AND 999999999999),
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1) AND (deleted = 0 OR active = 0)),
+    CHECK (id <> 'cash' OR (ledger_method = 'cash' AND active = 1 AND deleted = 0))
+  ) STRICT;
+  CREATE UNIQUE INDEX payment_methods_active_name ON payment_methods(name_key) WHERE active = 1;
+  INSERT INTO payment_methods (id, name, name_key, ledger_method) VALUES
+    ('cash', 'Efectivo', 'efectivo', 'cash'),
+    ('transfer', 'Transferencia', 'transferencia', 'transfer'),
+    ('card', 'Tarjeta', 'tarjeta', 'card');
+  ALTER TABLE business ADD COLUMN preferred_payment_id TEXT REFERENCES payment_methods(id);
+  ALTER TABLE cash_movements ADD COLUMN payment_method_id TEXT REFERENCES payment_methods(id);
+  ALTER TABLE cash_movements ADD COLUMN payment_method_name TEXT;
+  ALTER TABLE sale_payments ADD COLUMN payment_method_id TEXT REFERENCES payment_methods(id);
+  ALTER TABLE sale_payments ADD COLUMN payment_method_name TEXT;
+  ALTER TABLE sale_payments ADD COLUMN surcharge_rate INTEGER NOT NULL DEFAULT 0 CHECK (surcharge_rate >= 0);
+  ALTER TABLE sale_payments ADD COLUMN surcharge_cents INTEGER NOT NULL DEFAULT 0
+    CHECK (surcharge_cents >= 0 AND surcharge_cents < amount_cents)`,
 ]
 
 function transaction(database, action, writable = true) {

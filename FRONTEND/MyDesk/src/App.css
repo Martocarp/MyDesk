@@ -163,3 +163,8 @@
   .dock-settings-label { font-size: 9px; }
   .main-content { padding: 22px; }
 }
+
+@media (max-height: 580px) {
+  .dock { gap: 16px; padding-block: 16px; }
+  .dock-item { min-height: 54px; }
+}

@@ -6,6 +6,7 @@ import InventoryNewProduct from './InventoryNewProduct.jsx'
 import Settings from './Settings.jsx'
 import Cash from './Cash.jsx'
 import Sales from './Sales.jsx'
+import History from './History.jsx'
 import './App.css'
 
 const Dashboard = lazy(() => import('./Dashboard.jsx'))
@@ -21,10 +22,16 @@ async function loadAccess() {
 function Workspace({ business, onUpdateBusiness, onSignOut }) {
   const [page, setPage] = useState('home')
   const [newProductCategory, setNewProductCategory] = useState(null)
+  const [historySale, setHistorySale] = useState(null)
 
   function openNewProduct(categoryId = null) {
     setNewProductCategory(categoryId)
     setPage('new-product')
+  }
+
+  function openHistory(saleId = null) {
+    setHistorySale(saleId)
+    setPage('history')
   }
 
   return (
@@ -52,6 +59,11 @@ function Workspace({ business, onUpdateBusiness, onSignOut }) {
             <span className="sales-icon" aria-hidden="true" />
             Ventas
           </button>
+          <button type="button" className="dock-item" aria-current={page === 'history' ? 'page' : undefined}
+            onClick={() => openHistory()}>
+            <span className="settings-icon" aria-hidden="true">◷</span>
+            Historial
+          </button>
           <button type="button" className="dock-item" aria-current={page === 'new-product' ? 'page' : undefined}
             onClick={() => openNewProduct()}>
             <span className="settings-icon" aria-hidden="true">+</span>
@@ -76,7 +88,8 @@ function Workspace({ business, onUpdateBusiness, onSignOut }) {
         {page === 'inventory' && <Inventory onNewProduct={openNewProduct} />}
         {page === 'new-product' && <InventoryNewProduct categoryId={newProductCategory} onInventory={() => setPage('inventory')} />}
         {page === 'cash' && <Cash preferredPayment={business.preferredPayment} />}
-        {page === 'sales' && <Sales preferredPayment={business.preferredPayment} />}
+        {page === 'sales' && <Sales preferredPayment={business.preferredPayment} onSaleConfirmed={openHistory} />}
+        {page === 'history' && <History key={historySale} saleId={historySale} preferredPayment={business.preferredPayment} />}
         {page === 'settings' && <Settings business={business} onUpdate={onUpdateBusiness} onSignOut={onSignOut}
           onInventory={() => setPage('inventory')} />}
         {page === 'home' && (
