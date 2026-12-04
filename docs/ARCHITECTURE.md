@@ -4,19 +4,43 @@
 
 | Ubicación | Responsabilidad |
 | --- | --- |
-| `FRONTEND/` | Proyecto React y Vite en `FRONTEND/MyDesk/`. Pantallas, formularios, estilos y temas en JavaScript y JSX. El Dashboard usa Recharts. |
-| `BACKEND/` | Lanzador, proceso principal, preload, registro de IPC, acceso, repositorios y servicios de Inventario, Ventas, Caja y Dashboard. `database.cjs` aplica las migraciones en orden. |
+| `FRONTEND/MyDesk/` | Proyecto React y Vite. `src/main.jsx` monta `App.jsx`, que gestiona la navegación y el estado compartido. El Dashboard usa Recharts. |
+| `BACKEND/` | `main.cjs`, `preload.cjs` y `launch.mjs` son las entradas de ejecución. El proceso principal registra los módulos IPC y abre SQLite. |
 | Raíz | Git, configuración general y dependencias compartidas cuando sean necesarias. Electron ya está declarado aquí. |
 | `docs/` | Instrucciones operativas, alcance aprobado, roadmap y progreso. |
 
 `BACKEND/` y `FRONTEND/` son las dos carpetas principales de código. El stack de V1 excluye TypeScript, Express, servicios cloud obligatorios, aplicaciones móviles, APIs remotas y autenticación multiusuario.
+
+### Frontend · `FRONTEND/MyDesk/src/`
+
+| Carpeta | Contenido |
+| --- | --- |
+| `pages/` | Acceso, recuperación, Inicio, Inventario, Nuevo producto, Ventas, Caja, Historial y Configuración. |
+| `components/` | Modales, filtros, formularios, vistas parciales y detalles reutilizados entre pantallas. |
+| `hooks/` | Hooks propios, como la consulta de formas de pago. |
+| `services/` | Preparación de adjuntos de venta para enviarlos por IPC. React usa el puente `window.mydesk` que expone Electron. |
+| `utils/` y `validators/` | Períodos, formato comercial y presentación de inventario. Validación de importes decimales. |
+| `styles/` y `assets/` | Hojas de estilo y recursos visuales. `public/` conserva los recursos publicados directamente por Vite. |
+
+### Backend · `BACKEND/`
+
+| Carpeta | Contenido |
+| --- | --- |
+| `database/` | Apertura, configuración, transacciones y orden de migraciones en `database.cjs`. |
+| `migrations/` | Módulos SQL de migraciones, cargados en su orden original por `database.cjs`. |
+| `repositories/` | Consultas y escrituras SQLite de los módulos comerciales. |
+| `services/` | Reglas de negocio, coordinación de transacciones y respaldos. |
+| `ipc/` | Registro de canales y controladores, incluido el acceso al comercio. |
+| `security/` | Hash de credenciales y recuperación de acceso. |
+| `validators/` y `utils/` | Validación de datos, importes, períodos y resultados de operaciones. |
+| `tests/` | Pruebas automatizadas de backend y de utilidades compartidas con el frontend. |
 
 ## Arranque desde la raíz
 
 - En una copia nueva, instalá dependencias con `npm ci` y `npm --prefix FRONTEND/MyDesk ci`.
 - `npm run dev` abre Electron con Vite en `127.0.0.1:5173` desde la raíz o `FRONTEND/MyDesk/`. Al cerrar la ventana se detiene Vite.
 - `npm run build` compila el frontend. `npm start` abre ese build desde el protocolo local `mydesk://app/` sin servidor Vite.
-- `npm test` ejecuta pruebas de backend con bases en memoria y perfiles temporales.
+- `npm test` ejecuta `BACKEND/tests/*.test.cjs` con bases en memoria y directorios temporales.
 
 ## Flujo de una operación
 
@@ -44,4 +68,4 @@ Caja consulta fondos, sesión y movimientos de la fecha local en una transacció
 - La migración 13 agrega el capital inicial, los documentos de venta y la marca histórica por línea. Los documentos siguen el mecanismo de respaldo SQLite de los comprobantes y se cargan por ID cuando se consultan. Las consultas de período usan parámetros y convierten fechas locales a un intervalo UTC con fin exclusivo. Caja indexa fechas de movimientos y sesiones.
 - La migración 14 agrega el indicador `business.cash_initialized`. Reconoce los comercios con un registro de capital o actividad financiera existente. La confirmación del primer ingreso a Caja guarda el capital y marca el comercio como configurado en una sola transacción. Los reintentos conservan el registro original.
 - El respaldo manual usa una instantánea de SQLite. La copia diaria se hace al abrir MyDesk o durante su uso, en la carpeta externa elegida. La restauración valida una copia temporal, actualiza su esquema si corresponde y guarda una copia de recuperación antes de reemplazar la base. Se aplica en el próximo inicio.
-- El empaquetado futuro combina el build de Vite y el backend de Electron en un instalador de Windows. La aplicación distribuida debe arrancar sin servidor de desarrollo y funcionar offline. La herramienta de empaquetado se define en la fase de distribución.
+- El empaquetado futuro debe incluir `package.json`, `BACKEND/` con sus módulos de ejecución y `FRONTEND/MyDesk/dist/` en sus rutas relativas actuales. El proceso principal carga el build local de Vite y resuelve el preload desde `BACKEND/`. La herramienta de empaquetado se define en la fase de distribución.

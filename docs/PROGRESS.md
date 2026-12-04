@@ -1,18 +1,18 @@
 # Progreso de MyDesk
 
-## Resumen operativo · 3 de diciembre de 2026
+## Resumen operativo · 4 de diciembre de 2026
 
 | Campo | Estado |
 | --- | --- |
 | Rama activa | `feat/inventario-fase-2`. |
-| Tarea aprobada | Fase 5 · Combos de productos. |
-| Implementado | Pestaña Combos, precio fijo con métricas vigentes y advertencia de pérdida, stock compartido en Ventas y ticket histórico con devolución de componentes en la anulación. |
-| Probado | `npm test` (36 pruebas), `npm run lint`, `npm run build` y recorrido en Electron con reinicio y perfil descartable. |
+| Tarea aprobada | Refactorización estructural de MyDesk V1. |
+| Implementado | Módulos de frontend y backend agrupados por responsabilidad, con las entradas de Electron y Vite en sus rutas habituales. |
+| Probado | 36 pruebas, lint y build antes y después. Artefactos de Vite idénticos, esquema y datos iniciales de SQLite v15 iguales, e IPC verificado en Electron con perfiles descartables. |
 | Aprobación | Fase 4 aprobada. Fase 5 en revisión. |
 | Pendientes | Revisión visual del usuario y aprobación para iniciar la fase 6. |
 | Próxima tarea | Revisar la pestaña Combos, su editor y los tickets en la ventana habitual del comercio. |
 | Razonamiento recomendado | **LOW** para revisar los campos y las alertas en la interfaz. |
-| Último commit | `feat: incorporar combos y validaciones de formularios`. |
+| Último commit | `a3a0bc4` · `feat: incorporar combos y validaciones de formularios`. |
 
 ## Módulos en revisión
 
@@ -42,4 +42,6 @@
 - En Electron se comprobó el alta y la edición con su orden de campos correspondiente, la validación del margen, las tasas decimales, el pago mixto con adjuntos, los cobros de deuda, los filtros combinados, el arqueo y la opción de quitar el logo. El recorrido usó un comercio ficticio. Se revisaron Nuevo producto y Caja en ventana compacta a 660 × 520, además del recorrido a 1366 × 900.
 - La migración 15 agrega la categoría administrada, el tipo combo, las composiciones persistentes y la copia histórica por línea de venta. Las pruebas de fase 5 verifican descuentos fijos y porcentuales, agrupación de componentes, stock compartido y reversión transaccional, advertencias de rentabilidad, deudas, Caja, Dashboard, anulaciones y reapertura de SQLite.
 - En Electron se verificaron el alta con dos filas del mismo producto, el modal a 660 × 520, el filtro Requieren revisión y la venta por $72.000 de un combo marcado para revisión con un cobro de $30.000. Al reabrir la aplicación se conservaron la disponibilidad, la deuda y la composición histórica.
+- La refactorización reubica 74 archivos y ajusta rutas de imports y de pruebas. En desarrollo se probó el arranque con Vite desde `FRONTEND/MyDesk/`, el alta del comercio y la inicialización de Caja. Con el build local se probó una venta parcial de un combo y su persistencia tras reabrir Electron. El esquema y los datos iniciales se compararon en bases en memoria.
+- Electron también abrió una copia temporal con el `package.json`, los módulos de ejecución de `BACKEND/` y `FRONTEND/MyDesk/dist/`. El instalador de Windows queda para la fase de distribución.
 - Para revisar visualmente, iniciar con `npm run dev -- "--user-data-dir=$perfilPrueba"`, usando una ruta temporal nueva. Repetir la apertura con el mismo perfil para comprobar persistencia. Revisar los cinco módulos a 1366 × 768, 1920 × 1080 y con una ventana reducida.

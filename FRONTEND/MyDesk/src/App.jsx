@@ -1,16 +1,16 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import AccessScreen from './AccessScreen.jsx'
-import RecoveryScreen from './RecoveryScreen.jsx'
-import Inventory from './Inventory.jsx'
-import InventoryNewProduct from './InventoryNewProduct.jsx'
-import Settings from './Settings.jsx'
-import Cash from './Cash.jsx'
-import Sales from './Sales.jsx'
-import History from './History.jsx'
-import { presetPeriod } from './date-period.js'
-import './App.css'
+import AccessScreen from './pages/AccessScreen.jsx'
+import RecoveryScreen from './pages/RecoveryScreen.jsx'
+import Inventory from './pages/Inventory.jsx'
+import InventoryNewProduct from './pages/InventoryNewProduct.jsx'
+import Settings from './pages/Settings.jsx'
+import Cash from './pages/Cash.jsx'
+import Sales from './pages/Sales.jsx'
+import History from './pages/History.jsx'
+import { presetPeriod } from './utils/date-period.js'
+import './styles/App.css'
 
-const Dashboard = lazy(() => import('./Dashboard.jsx'))
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'))
 
 async function loadAccess() {
   if (!window.mydesk) return { view: 'desktop-required' }

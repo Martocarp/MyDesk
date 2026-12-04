@@ -8,7 +8,7 @@
     "build": "npm --prefix FRONTEND/MyDesk run build",
     "start": "node BACKEND/launch.mjs",
     "lint": "npm --prefix FRONTEND/MyDesk run lint",
-    "test": "node --test --test-isolation=none BACKEND/*.test.cjs"
+    "test": "node --test --test-isolation=none BACKEND/tests/*.test.cjs"
   },
   "keywords": [],
   "author": "",
