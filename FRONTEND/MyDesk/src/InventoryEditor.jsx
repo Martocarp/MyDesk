@@ -13,7 +13,8 @@ export default function InventoryEditor({ editor, options, onClose, onSave }) {
     event.preventDefault()
     if (busy) return
     const data = new FormData(event.currentTarget)
-    const input = { name: data.get('name') }
+    const input = { name: data.get('name').trim() }
+    if (!input.name) { setError('Completá el nombre de la categoría.'); return }
     if (item) input.id = item.id
     setBusy(true)
     setError(null)
@@ -38,7 +39,7 @@ export default function InventoryEditor({ editor, options, onClose, onSave }) {
             <fieldset className="inventory-fields inventory-fields-single" disabled={busy}>
               <label className="inventory-field">
                 Nombre de la categoría
-                <input name="name" maxLength={100} defaultValue={item?.name} aria-invalid={Boolean(error)} required autoFocus />
+                <input name="name" placeholder="Ingresá el nombre de la categoría" maxLength={100} defaultValue={item?.name} aria-invalid={Boolean(error)} required autoFocus />
               </label>
             </fieldset>
             {error && <p className="inventory-error" role="alert">{error}</p>}

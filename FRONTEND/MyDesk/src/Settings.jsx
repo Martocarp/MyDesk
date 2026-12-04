@@ -58,10 +58,12 @@ export default function Settings({ business, onUpdate, onSignOut, onInventory })
 
   async function saveProfile(form) {
     const { name, category, theme, logo, preferredPayment } = Object.fromEntries(form)
-    if (logo.size > 2 * 1024 * 1024) return { ok: false, message: 'El logo debe pesar hasta 2 MB.', field: 'logo' }
+    if (!name.trim()) return { ok: false, message: 'Completá el nombre del comercio.', field: 'name' }
+    if (!category.trim()) return { ok: false, message: 'Completá el rubro del comercio.', field: 'category' }
+    if (logo?.size > 2 * 1024 * 1024) return { ok: false, message: 'El logo debe pesar hasta 2 MB.', field: 'logo' }
     const input = { name, category, theme, preferredPayment }
     if (removeLogo) input.logo = null
-    else if (logo.name) input.logo = new Uint8Array(await logo.arrayBuffer())
+    else if (logo?.name) input.logo = new Uint8Array(await logo.arrayBuffer())
     const result = await window.mydesk.saveBusiness(input)
     if (!result.ok) return result
     setRemoveLogo(false)
@@ -84,11 +86,11 @@ export default function Settings({ business, onUpdate, onSignOut, onInventory })
         <div className="field-grid">
           <label className="access-field">
             Nombre del comercio
-            <input name="name" defaultValue={business.name} required maxLength={100} />
+            <input name="name" placeholder="Ingresá el nombre del comercio" defaultValue={business.name} required maxLength={100} />
           </label>
           <label className="access-field">
             Rubro
-            <input name="category" defaultValue={business.category} required maxLength={100} />
+            <input name="category" placeholder="Ingresá el rubro" defaultValue={business.category} required maxLength={100} />
           </label>
         </div>
         <fieldset className="theme-picker">
@@ -132,16 +134,16 @@ export default function Settings({ business, onUpdate, onSignOut, onInventory })
         <div className="settings-passwords" key={passwordVersion}>
           <label className="access-field">
             Contraseña actual
-            <input name="currentPassword" type="password" autoComplete="current-password" maxLength={128} required />
+            <input name="currentPassword" type="password" placeholder="Ingresá la contraseña actual" autoComplete="current-password" maxLength={128} required />
           </label>
           <div className="field-grid">
             <label className="access-field">
               Nueva contraseña
-              <input name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required />
+              <input name="password" type="password" placeholder="Ingresá la nueva contraseña" autoComplete="new-password" minLength={8} maxLength={128} required />
             </label>
             <label className="access-field">
               Confirmá la nueva contraseña
-              <input name="confirmation" type="password" autoComplete="new-password" minLength={8} maxLength={128} required />
+              <input name="confirmation" type="password" placeholder="Repetí la nueva contraseña" autoComplete="new-password" minLength={8} maxLength={128} required />
             </label>
           </div>
         </div>

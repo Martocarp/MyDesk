@@ -22,6 +22,74 @@
   gap: 8px;
 }
 
+.inventory-tabs { margin: 16px 0; }
+
+.combo-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  gap: 12px;
+}
+
+.combo-card { padding: 16px; }
+
+.combo-card header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.combo-card h2 { margin: 0; font-size: 18px; }
+.combo-card small, .combo-metrics dt { color: var(--muted); }
+.combo-state { flex-shrink: 0; font-size: 13px; color: var(--muted); }
+
+.combo-contents {
+  margin: 6px 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.combo-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.combo-metrics div { padding: 8px; background: #f5f7fc; border-radius: 8px; }
+.combo-metrics dt { font-size: 13px; }
+.combo-metrics dd { margin: 4px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.combo-metrics .combo-loss { color: #a4212d; }
+.combo-warning { padding: 8px; border-radius: 8px; background: #fff5d4; color: #754900; font-size: 14px; }
+.combo-warning span { color: #946100; }
+
+.combo-editor-components {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.combo-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.combo-editor-row select { width: 100%; }
+.combo-reprice { align-self: start; }
+
+@media (max-width: 560px) {
+  .combo-editor-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .combo-editor-row > :first-child { grid-column: 1 / -1; }
+}
+
 .inventory-secondary, .inventory-quiet {
   padding: 8px 12px;
   border: 1px solid var(--line-strong);

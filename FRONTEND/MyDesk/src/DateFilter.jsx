@@ -16,6 +16,10 @@ export default function DateFilter({ period, onChange, initialPreset = 'today', 
     const fields = new FormData(event.currentTarget)
     const from = fields.get('from')
     const to = preset === 'day' ? from : fields.get('to')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      setError('Ingresá fechas válidas con un año de cuatro dígitos.')
+      return
+    }
     if (from > to) {
       setError('La fecha Desde debe ser anterior o igual a Hasta.')
       return

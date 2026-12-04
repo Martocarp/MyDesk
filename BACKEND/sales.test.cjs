@@ -62,6 +62,10 @@ test('Historial filtra fechas locales, cliente, ticket, estado y pago sin cargar
   assert.equal(sales.history({ ...query, from: '2026-03-01', to: '2026-03-01' }).data.rows.length, 0)
   assert.equal(sales.history({ ...query, status: 'paid' }).data.rows.length, 0)
   assert.equal(sales.history({ ...query, from: '2026-03-01' }).ok, false)
+  assert.equal(sales.history({ ...query, ticket: ` ${sale.id} ` }).data.rows[0].id, sale.id)
+  for (const ticket of [[sale.id], false, '0', '1e1', '9007199254740992']) {
+    assert.equal(sales.history({ ...query, ticket }).ok, false)
+  }
   const png = { name: 'imagen.png', bytes: Buffer.from('89504e470d0a1a0a', 'hex') }
   const upload = { saleId: sale.id, operationKey: 'archivo-historia-01', documents: [png] }
   assert.equal(sales.addDocuments(upload).data.length, 2)
@@ -101,6 +105,42 @@ test('los períodos rápidos conservan los límites del mes y usan días locales
   assert.deepEqual(presetPeriod('week', now), { preset: 'week', from: '2025-12-27', to: '2026-01-02' })
   assert.deepEqual(presetPeriod('month', now), { preset: 'month', from: '2026-01-01', to: '2026-01-02' })
   assert.deepEqual(presetPeriod('previous', now), { preset: 'previous', from: '2025-12-01', to: '2025-12-31' })
+})
+
+test('los campos decimales del frontend distinguen cantidades válidas de borradores incompletos', async () => {
+  const { parseDecimal } = await import('../FRONTEND/MyDesk/src/form-values.js')
+  for (const value of ['', ' ', '1,', '1e2', '0x12', '1,2.3', '-1', '+1', 'NaN', 'Infinity', '10000000000', '1,001']) {
+    assert.equal(parseDecimal(value, 2), null, value)
+  }
+  assert.equal(parseDecimal('0,00', 2), 0)
+  assert.equal(parseDecimal(' 9999999999,99 ', 2), 999999999999)
+  assert.equal(parseDecimal('1,001', 3), 1001)
+  assert.equal(parseDecimal('1,1', 0), null)
+  assert.equal(parseDecimal('-12,50', 2, { signed: true }), -1250)
+  assert.throws(() => localPeriod({ from: '2026-02-29', to: '2026-02-29' }), /fechas válidas/)
+  assert.throws(() => localPeriod({ from: '9999-12-31', to: '9999-12-31' }), /límites/)
+})
+
+test('valida adjuntos de pagos y documentos sin liquidar un ticket inválido', (t) => {
+  const { sales, draft, open, db, itemId, inventory } = fixture(t)
+  open()
+  const cart = draft('1', { note: '  Pedido de Zoé  ' })
+  assert.equal(cart.draft.note, 'Pedido de Zoé')
+  const payload = { operationKey: 'ticket-adjuntos-validados', revision: cart.draft.revision, type: 'ticket', expectedTotal: 10000 }
+  const bytes = Buffer.from('%PDF-1.7\nprueba')
+  const invalid = sales.checkout({ ...payload, payments: [{ method: 'cash', amount: '100', attachment: { name: 'pago.png', bytes } }] })
+  assert.match(invalid.message, /extensión/)
+  assert.equal(sales.listSales().data.length, 0)
+  assert.equal(inventory.findItem(itemId).stockUnits, 10000)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM cash_movements').get().n, 0)
+  assert.equal(sales.getRegister().draft.lines.length, 1)
+
+  const saved = sales.checkout({ ...payload, payments: [{ method: 'cash', amount: '100', attachment: { name: 'CON.pdf', bytes } }],
+    documents: [{ name: '../pedido.pdf', bytes }] })
+  assert.equal(saved.ok, true, saved.message)
+  const { sale } = saved.data
+  assert.equal(sales.getAttachment(sale.payments[0].id).data.name, 'comprobante.pdf')
+  assert.equal(sale.documents[0].name, '_pedido.pdf')
 })
 
 test('capital inicial en centavos, aperturas independientes y consultas de Caja de solo lectura', (t) => {

@@ -5,6 +5,7 @@ const inventoryMigration = require('./inventory-migration.cjs')
 const inventoryDeletionMigration = require('./inventory-deletion-migration.cjs')
 const cashMigration = require('./cash-migration.cjs')
 const salesMigration = require('./sales-migration.cjs')
+const combosMigration = require('./combos-migration.cjs')
 
 const migrations = [
   `CREATE TABLE business (
@@ -140,6 +141,7 @@ const migrations = [
       OR EXISTS (SELECT 1 FROM cash_sessions)
       OR EXISTS (SELECT 1 FROM cash_movements)
       OR EXISTS (SELECT 1 FROM sales)`,
+  combosMigration,
 ]
 
 function transaction(database, action, writable = true) {

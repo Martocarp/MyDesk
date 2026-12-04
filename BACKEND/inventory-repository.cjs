@@ -14,8 +14,13 @@ const itemColumns = `
 
 function createInventoryRepository(database) {
   const nextId = database.prepare('UPDATE inventory_ids SET last_id = last_id + 1 WHERE entity = ? RETURNING last_id')
-  const categories = database.prepare('SELECT id, name, active FROM inventory_categories WHERE deleted_at IS NULL')
-  const categoryById = database.prepare('SELECT id, name, active FROM inventory_categories WHERE id = ? AND deleted_at IS NULL')
+  const categories = database.prepare('SELECT id, name, active FROM inventory_categories WHERE is_combo_category = 0 AND deleted_at IS NULL')
+  const categoryById = database.prepare('SELECT id, name, active FROM inventory_categories WHERE id = ? AND is_combo_category = 0 AND deleted_at IS NULL')
+  const comboCategory = database.prepare('SELECT id FROM inventory_categories WHERE is_combo_category = 1')
+  const addComboCategory = database.prepare(`
+    INSERT INTO inventory_categories (id, name, name_key, is_combo_category)
+    VALUES (?, 'COMBOS', char(0) || 'combos', 1) RETURNING id
+  `)
   const categoryProducts = database.prepare(`
     SELECT DISTINCT p.id, p.revision, p.category_id AS categoryId
     FROM inventory_items i JOIN inventory_products p ON p.id = i.product_id
@@ -33,11 +38,11 @@ function createInventoryRepository(database) {
   const formatByKey = database.prepare('SELECT id FROM inventory_formats WHERE name_key = ?')
   const insertFormat = database.prepare('INSERT INTO inventory_formats (name, name_key) VALUES (?, ?) RETURNING id')
   const measureById = database.prepare('SELECT id, name, fractional FROM inventory_measures WHERE id = ?')
-  const products = database.prepare(`SELECT ${productColumns} FROM inventory_products WHERE deleted_at IS NULL`)
-  const productById = database.prepare(`SELECT ${productColumns} FROM inventory_products WHERE id = ? AND deleted_at IS NULL`)
+  const products = database.prepare(`SELECT ${productColumns} FROM inventory_products WHERE is_combo = 0 AND deleted_at IS NULL`)
+  const productById = database.prepare(`SELECT ${productColumns} FROM inventory_products WHERE id = ? AND is_combo = 0 AND deleted_at IS NULL`)
   const insertProduct = database.prepare(`
-    INSERT INTO inventory_products (id, category_id, measure_id, name, description, brand, attribute_one, attribute_two, active)
-    VALUES ($id, $categoryId, $measureId, $name, '', $brand, '', '', $active)
+    INSERT INTO inventory_products (id, category_id, measure_id, name, description, brand, attribute_one, attribute_two, active, is_combo)
+    VALUES ($id, $categoryId, $measureId, $name, '', $brand, '', '', $active, $isCombo)
     RETURNING ${productColumns}
   `)
   const updateProduct = database.prepare(`
@@ -45,9 +50,11 @@ function createInventoryRepository(database) {
       brand = $brand, active = $active, revision = revision + 1
     WHERE id = $id RETURNING ${productColumns}
   `)
-  const items = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE deleted_at IS NULL ORDER BY id`)
-  const itemsByProduct = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE product_id = ? AND deleted_at IS NULL ORDER BY id`)
-  const itemById = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE id = ? AND deleted_at IS NULL`)
+  const physicalItem = 'product_id IN (SELECT id FROM inventory_products WHERE is_combo = 0)'
+  const items = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE ${physicalItem} AND deleted_at IS NULL ORDER BY id`)
+  const itemsByProduct = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE product_id = ? AND ${physicalItem} AND deleted_at IS NULL ORDER BY id`)
+  const itemById = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE id = ? AND ${physicalItem} AND deleted_at IS NULL`)
+  const stockItemById = database.prepare(`SELECT ${itemColumns} FROM inventory_items WHERE id = ? AND ${physicalItem}`)
   const skuExists = database.prepare('SELECT 1 FROM inventory_items WHERE sku_key = ? AND deleted_at IS NULL')
   const insertItem = database.prepare(`
     INSERT INTO inventory_items (id, product_id, value_one, value_two, variant_key, sku, sku_key,
@@ -95,6 +102,7 @@ function createInventoryRepository(database) {
     }), false),
     options: () => ({ categories: categories.all(), formats: formats.all() }),
     findCategory: (id) => categoryById.get(id),
+    getOrCreateComboCategory: () => comboCategory.get() ?? addComboCategory.get(nextId.get('category').last_id),
     categoryProducts: (id) => categoryProducts.all(id),
     addCategory: (name, key) => insertCategory.get(nextId.get('category').last_id, name, key),
     renameCategory: (id, name, key) => updateCategory.get(name, key, id),
@@ -105,7 +113,8 @@ function createInventoryRepository(database) {
     findProduct: (id) => productById.get(id),
     findItems: (id) => itemsByProduct.all(id),
     findItem: (id) => itemById.get(id),
-    addProduct: (input) => insertProduct.get({ ...input, id: nextId.get('product').last_id }),
+    findStockItem: (id) => stockItemById.get(id),
+    addProduct: (input) => insertProduct.get({ isCombo: 0, ...input, id: nextId.get('product').last_id }),
     updateProduct: (id, input) => updateProduct.get({ ...input, id }),
     bumpProduct: (id) => bumpProduct.run(id),
     addItem: (input) => insertItem.get({ ...input, id: nextId.get('item').last_id }),

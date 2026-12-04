@@ -14,7 +14,7 @@ const catalogJoins = `
   JOIN inventory_categories c ON c.id = COALESCE(i.category_id, p.category_id)
   JOIN inventory_measures m ON m.id = COALESCE(i.measure_id, p.measure_id)
 `
-const catalogAvailable = 'i.deleted_at IS NULL AND p.deleted_at IS NULL AND c.deleted_at IS NULL'
+const catalogAvailable = 'p.is_combo = 0 AND i.deleted_at IS NULL AND p.deleted_at IS NULL AND c.deleted_at IS NULL'
 const creditedPayment = "(p.amount_cents - CASE WHEN b.kind = 'debt_payment' THEN p.surcharge_cents ELSE 0 END)"
 
 function createSalesRepository(database) {
@@ -74,7 +74,8 @@ function createSalesRepository(database) {
   const insertDoc = database.prepare('INSERT INTO sale_documents (sale_id, operation_key, position, name, bytes) VALUES (?, ?, ?, ?, ?)')
   const lines = database.prepare(`
     SELECT item_id AS itemId, product_name AS name, product_brand AS brand, category_name AS category, variant_name AS variant, sku,
-      quantity_units AS quantity, unit_price_cents AS price, unit_cost_cents AS cost, subtotal_cents AS subtotal
+      quantity_units AS quantity, unit_price_cents AS price, unit_cost_cents AS cost, subtotal_cents AS subtotal,
+      combo_snapshot AS snapshot
     FROM sale_lines WHERE sale_id = ? ORDER BY id
   `)
   const payments = database.prepare(`
@@ -89,8 +90,8 @@ function createSalesRepository(database) {
   `)
   const insertLine = database.prepare(`
     INSERT INTO sale_lines (sale_id, item_id, product_name, category_name, variant_name, sku, quantity_units,
-      unit_price_cents, unit_cost_cents, subtotal_cents, cost_cents, product_brand)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      unit_price_cents, unit_cost_cents, subtotal_cents, cost_cents, product_brand, combo_snapshot)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
   const batchByKey = database.prepare('SELECT sale_id AS saleId FROM sale_payment_batches WHERE operation_key = ?')
   const insertBatch = database.prepare('INSERT INTO sale_payment_batches (operation_key, sale_id, kind) VALUES (?, ?, ?) RETURNING id')
@@ -112,7 +113,7 @@ function createSalesRepository(database) {
     getSale: (id) => saleById.get(id),
     getSaleByKey: (key) => saleByKey.get(key),
     listSales: (before, debtOnly) => (debtOnly ? debtPage : salesPage).all(before),
-    listLines: (id) => lines.all(id),
+    listLines: (id) => lines.all(id).map(({ snapshot, ...line }) => snapshot ? { ...line, combo: JSON.parse(snapshot) } : line),
     listPayments: (id) => payments.all(id),
     history: (filters, before) => historyRows.all({ ...filters, before }),
     historyTotals: filters => historyTotals.get(filters),
@@ -124,7 +125,8 @@ function createSalesRepository(database) {
     createSale: (key, type, debtor, cart) =>
       insertSale.get(key, type, debtor, cart.note, cart.subtotal, cart.discount, cart.surcharge, cart.total).id,
     createLine: (saleId, line) => insertLine.run(saleId, line.id, line.name, line.category, line.variant, line.sku,
-      line.quantity, line.price, line.cost, line.subtotal, line.costSubtotal, line.brand),
+      line.quantity, line.price, line.cost, line.subtotal, line.costSubtotal, line.brand ?? null,
+      line.combo ? JSON.stringify(line.combo) : null),
     getPaymentBatch: (key) => batchByKey.get(key),
     createBatch: (key, saleId, kind) => insertBatch.get(key, saleId, kind).id,
     createPayment: (batchId, saleId, movementId, payment) => insertPayment.run(

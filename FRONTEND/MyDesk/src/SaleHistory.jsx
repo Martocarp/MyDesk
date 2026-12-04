@@ -70,11 +70,17 @@ export default function SaleHistory({ saleId, debtOnly, cashOpen, onPayment, ver
         }} disabled={busy} />
         <form className="history-filters" onSubmit={event => {
           event.preventDefault()
+          const values = Object.fromEntries(new FormData(event.currentTarget))
+          const ticket = values.ticket.trim()
+          if (ticket && (!/^\d+$/.test(ticket) || !Number.isSafeInteger(Number(ticket)) || Number(ticket) <= 0)) {
+            setError('Ingresá un número de ticket válido.')
+            return
+          }
           startQuery()
-          setFilters(Object.fromEntries(new FormData(event.currentTarget)))
+          setFilters({ ...values, ticket, customer: values.customer.trim() })
         }} key={`filters-${resetKey}`}>
-          <label className="inventory-field">Cliente<input type="search" name="customer" maxLength={120} /></label>
-          <label className="inventory-field">Ticket<input name="ticket" inputMode="numeric" pattern="[0-9]+" /></label>
+          <label className="inventory-field">Cliente<input type="search" name="customer" placeholder="Buscá por nombre" maxLength={120} /></label>
+          <label className="inventory-field">Ticket<input name="ticket" inputMode="numeric" placeholder="Ingresá el número de ticket" maxLength={16} /></label>
           <label className="inventory-field">Estado<select name="status">
             <option value="">Todos</option>
             {Object.entries(statusNames).map(([value, text]) => <option key={value} value={value}>{text}</option>)}

@@ -113,7 +113,7 @@ function createInventoryService(repository) {
     }
     const reference = input.formatReference
     const formatReference = reference === undefined ? previous?.formatReference ?? null
-      : reference === '' ? null : readDecimal(reference, 'formatReference', 'la referencia del formato', 3)
+      : typeof reference === 'string' && !reference.trim() ? null : readDecimal(reference, 'formatReference', 'la referencia del formato', 3)
     validate(formatReference === null || (formatId && formatReference > 0),
       'Elegí un formato e ingresá una referencia mayor a cero.', 'formatReference')
     return { formatId, formatReference }
@@ -160,14 +160,14 @@ function createInventoryService(repository) {
       const brand = input.brand === undefined ? previousBrand : readText(input.brand, 'brand', 'la marca', 80, false)
       const fields = { categoryId: category.id, measureId: measure.id, name, brand, active: 1 }
       const sku = readText(input.sku ?? '', 'sku', 'el código', 64, false) || old?.sku || generateSku()
-      const costCents = readDecimal(input.cost ?? '0', 'cost', 'el costo', 2)
-      const stockUnits = readStock(input.stock ?? '0', 'stock', 'el stock', measure.fractional)
+      const costCents = readDecimal(input.cost, 'cost', 'el costo', 2)
+      const stockUnits = readStock(input.stock, 'stock', 'el stock', measure.fractional)
       const changed = old && (old.costCents !== costCents || old.stockUnits !== stockUnits)
       const reason = changed ? readText(input.reason ?? '', 'reason', 'el motivo del ajuste', 250) : null
       const item = {
         sku, skuKey: key(sku), costCents, stockUnits,
-        priceCents: readPrice({ ...input, price: input.price ?? '0' }, costCents),
-        minimumUnits: readStock(input.minimumStock ?? '0', 'minimumStock', 'el stock mínimo', measure.fractional),
+        priceCents: readPrice(input, costCents),
+        minimumUnits: readStock(input.minimumStock, 'minimumStock', 'el stock mínimo', measure.fractional),
         name: legacy ? (name === (old.name ?? previous.name) ? old.name : name) : old?.name ?? null,
         brand: legacy && brand !== previousBrand ? brand : old?.brand ?? null,
         categoryId: legacy && category.id !== previous.categoryId ? category.id : null,

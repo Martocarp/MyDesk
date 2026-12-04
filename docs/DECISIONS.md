@@ -20,7 +20,7 @@ Alcance confirmado por el usuario. El estado de implementación se registra en [
 
 - Categorías desplegables con búsqueda global por nombre, SKU, código de barras y variantes, independientemente de las categorías abiertas.
 - Cada presentación nueva se registra como un producto independiente desde **Nuevo producto**. El mismo formulario se usa para editar desde Inventario. Las variantes ya guardadas se muestran como registros individuales y conservan su identidad interna, sus cantidades y su historial.
-- El código puede ingresarse manualmente. Si queda vacío, MyDesk genera un código interno único. Los códigos de barras existentes siguen disponibles para búsqueda y ventas.
+- El código puede ingresarse manualmente. Si queda vacío, MyDesk genera un código interno único. Los códigos de barras existentes siguen disponibles para búsqueda y ventas. Las nuevas funciones de códigos de barras quedan postergadas.
 - La marca es opcional y se puede buscar desde Inventario.
 - Los formatos son reutilizables y se identifican por su nombre normalizado. La referencia opcional admite hasta tres decimales y describe la presentación. El stock, su precisión y los importes se gestionan por separado.
 - **Desactivar** retira temporalmente el registro de las operaciones. **Reactivar** restablece su disponibilidad. Una categoría inactiva impide editar, reponer y vender sus productos. Al reactivarla, los productos desactivados individualmente siguen inactivos.
@@ -31,7 +31,7 @@ Alcance confirmado por el usuario. El estado de implementación se registra en [
 
 ## Ventas y deudores
 
-- Búsqueda y selección de productos, carrito independiente recuperable al reiniciar, edición de cantidades, eliminación de líneas, descuento porcentual o fijo y nota libre. El recargo se calcula al cobrar según la forma elegida.
+- Búsqueda y selección de productos, carrito dentro de Ventas recuperable al reiniciar, edición de cantidades, eliminación de líneas, descuento porcentual o fijo y nota libre. El recargo se calcula al cobrar según la forma elegida. Se descarta el carrito global flotante.
 - **Formas de pago** se administra desde Configuración. El nombre es único entre las habilitadas y el recargo admite cero y dos decimales. Las nuevas formas son virtuales. Efectivo permanece habilitado para mantener las operaciones físicas de Caja.
 - Ticket corresponde a una venta cobrada. Deuda corresponde a mercadería entregada con saldo pendiente. En pagos mixtos, cada recargo se aplica al importe base de su propio pago y se redondea a centavos. En un cobro posterior, solo el capital abonado reduce el saldo. Cada pago conserva el nombre, porcentaje e importe de recargo de ese momento y puede asociar comprobantes PDF o imagen. El recargo entra a Caja con el cobro y no representa una comisión.
 - **Historial** muestra una tabla paginada, con filtros combinables por fechas, cliente, ticket, estado y forma de pago. Los indicadores distinguen el total registrado, cobros de esas ventas y saldo pendiente. El detalle se obtiene al abrir el ticket en un modal. Las anulaciones requieren motivo. Al registrar una venta, se abre su ticket en Historial.
@@ -48,6 +48,14 @@ Alcance confirmado por el usuario. El estado de implementación se registra en [
 - Ventas cobradas y cobros posteriores requieren una caja abierta. Se admite registrar deudas sin cobro con caja cerrada.
 - Cierre con arqueo, historial de sesiones y observación obligatoria ante sobrantes o faltantes. Las diferencias se registran en el cierre sin crear movimientos compensatorios ficticios. Cada movimiento se registra una sola vez.
 - La apertura, el registro de movimientos y el arqueo se confirman en modales. Los detalles de movimientos y sesiones se consultan en ventanas de lectura.
+
+## Combos de productos
+
+- Inventario separa Productos de Combos. La migración 15 incorpora el tipo combo, su composición y la copia histórica del ticket. COMBOS se crea con el primer alta como categoría del sistema. Una categoría anterior con el mismo nombre conserva sus productos y su identidad.
+- Cada combo tiene un SKU único en el catálogo, al menos dos unidades totales y una composición agrupada por ID de presentación. Las cantidades de productos fraccionados conservan hasta tres decimales. Un componente eliminado requiere elegir un reemplazo de forma explícita.
+- El precio final se guarda al crear el combo. Cambiar su composición o descuento recalcula el precio al guardar. Para actualizar el precio con la misma composición y descuento, el editor ofrece un recálculo explícito. La disponibilidad, el costo, el precio acumulado, el ahorro, la ganancia bruta y el margen se calculan con datos actuales. La alerta de pérdida es informativa.
+- La confirmación agrega las cantidades de todos los artículos físicos del carrito antes de validar stock. El ticket conserva una línea por combo, sus componentes y cantidades por combo, los precios y costos en la fecha de venta y el descuento propio aplicado al guardar. Caja y Dashboard usan el importe de la línea comercial y su costo acumulado.
+- La anulación repone las cantidades de los componentes de los combos usando los IDs del ticket. Si alguno está eliminado, la devolución queda asociada a su registro histórico. El sistema mantiene la regularización de Caja y la política existente de anulación de las líneas individuales.
 
 ## Compras y proveedores
 

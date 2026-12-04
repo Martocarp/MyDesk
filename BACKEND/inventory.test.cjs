@@ -82,6 +82,24 @@ test('crea y reutiliza formatos, separa referencias de stock y revierte altas in
   assert.equal(inventory.options().categories.length, 2)
 })
 
+test('exige importes y stock explícitos y conserva texto y fracciones válidas', (t) => {
+  const { inventory, product } = fixture(t)
+  for (const field of ['cost', 'price', 'stock', 'minimumStock']) {
+    for (const value of [undefined, null, '', '  ', '-1', '1e2', 'Infinity', 'NaN', '10000000000']) {
+      assert.equal(inventory.saveProduct({ ...product, [field]: value }).field, field, `${field} = ${value}`)
+    }
+  }
+  assert.equal(inventory.saveProduct({ ...product, name: '   ' }).field, 'name')
+  assert.equal(inventory.saveProduct({ ...product, name: 'Café\x1b' }).field, 'name')
+  assert.equal(inventory.saveProduct({ ...product, cost: '0', priceMode: 'margin', margin: '100' }).field, 'margin')
+  assert.equal(inventory.list().products.length, 0)
+  const saved = inventory.saveProduct({ ...product, measureId: 2, name: '  Cafe\u0301 & té (x2)  ',
+    cost: '0,01', stock: '1,125', minimumStock: '0', formatReference: '  ', priceMode: 'margin', margin: '60' })
+  assert.equal(saved.ok, true)
+  assert.deepEqual([saved.item.name, saved.item.cost, saved.item.price, saved.item.stock, saved.item.formatReference],
+    ['Café & té (x2)', 0.01, 0.03, 1.125, null])
+})
+
 test('elimina del catálogo con o sin historial y permite reutilizar el código con un ID nuevo', (t) => {
   const { db, repository, inventory, product } = fixture(t)
   const cash = createCashRepository(db)

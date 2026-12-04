@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import InventoryConfirm from './InventoryConfirm.jsx'
+import InventoryCombos from './InventoryCombos.jsx'
 import InventoryEditor from './InventoryEditor.jsx'
 import InventoryMovement from './InventoryMovement.jsx'
 import { presentationText } from './inventory-presentation.js'
@@ -93,6 +94,7 @@ function CategoryGroup({ category, products, open, filtered, onToggle, onEditCat
 }
 
 export default function Inventory({ onNewProduct }) {
+  const [view, setView] = useState('products')
   const [catalog, setCatalog] = useState(null)
   const [loadError, setLoadError] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -234,6 +236,13 @@ export default function Inventory({ onNewProduct }) {
     setCollapsed(new Set())
   }
 
+  const navigation = <nav className="inventory-actions inventory-tabs" aria-label="Vistas de Inventario">
+    {[['products', 'Productos'], ['combos', 'Combos']].map(([value, label]) => <button key={value} type="button"
+      className={view === value ? 'primary-button' : 'inventory-secondary'} aria-pressed={view === value}
+      onClick={() => setView(value)}>{label}</button>)}
+  </nav>
+  if (view === 'combos') return <InventoryCombos navigation={navigation} />
+
   return (
     <div className="inventory-layout">
       <header className="inventory-header">
@@ -243,6 +252,7 @@ export default function Inventory({ onNewProduct }) {
           <button type="button" className="primary-button" onClick={() => onNewProduct()}>Nuevo producto</button>
         </div>
       </header>
+      {navigation}
       <div role="status" className={notice ? 'inventory-notice' : 'inventory-sr-only'}>{notice}</div>
       {loadError && (
         <div className="inventory-empty">

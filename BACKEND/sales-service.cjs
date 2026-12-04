@@ -5,27 +5,32 @@ const { roundRatio, operationKey } = require('./commercial-values.cjs')
 const { createPaymentMethods } = require('./payment-methods.cjs')
 const { createCapitalRepository } = require('./business-capital.cjs')
 const { localPeriod } = require('./local-period.cjs')
+const { createCombosService } = require('./combos-service.cjs')
 
 const maxTotal = 999999999999
+const maxStock = 9999999999999
 const maxAttachment = 5 * 1024 * 1024
 const signatures = [
   ['pdf', Buffer.from('%PDF-')], ['png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])],
   ['jpg', Buffer.from([255, 216, 255])],
 ]
 
+function readAttachment(file, label) {
+  const name = readText(file?.name, undefined, `el nombre del ${label}`, 120)
+  validate(file.bytes instanceof Uint8Array && file.bytes.length <= maxAttachment, `Cada ${label} debe pesar hasta 5 MB.`)
+  const bytes = Buffer.from(file.bytes)
+  const format = signatures.find(([, signature]) => bytes.subarray(0, signature.length).equals(signature))?.[0]
+  const extension = /\.([a-z]+)$/i.exec(name)?.[1].toLowerCase()
+  validate(format && (extension === format || (format === 'jpg' && extension === 'jpeg')), 'Adjuntá PDF, PNG o JPG con su extensión correspondiente.')
+  const safeName = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\.[^.]*$/, '').replace(/^[. ]+|[. ]+$/g, '')
+  const reserved = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/iu.test(safeName)
+  return { name: `${reserved ? label : safeName || label}.${format}`, bytes }
+}
+
 function readDocuments(input) {
   const files = input ?? []
   validate(Array.isArray(files) && files.length <= 5, 'Podés adjuntar hasta cinco documentos por operación.')
-  return files.map(file => {
-    const name = readText(file?.name, undefined, 'el nombre del documento', 120)
-    validate(file.bytes instanceof Uint8Array && file.bytes.length <= maxAttachment, 'Cada documento debe pesar hasta 5 MB.')
-    const bytes = Buffer.from(file.bytes)
-    const format = signatures.find(([, signature]) => bytes.subarray(0, signature.length).equals(signature))?.[0]
-    const extension = /\.([a-z]+)$/i.exec(name)?.[1].toLowerCase()
-    validate(format && (extension === format || (format === 'jpg' && extension === 'jpeg')), 'Adjuntá PDF, PNG o JPG con su extensión correspondiente.')
-    const safeName = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\.[^.]*$/, '').replace(/^[. ]+/, '')
-    return { name: `${safeName || 'documento'}.${format}`, bytes }
-  })
+  return files.map(file => readAttachment(file, 'documento'))
 }
 
 function readDiscount(draft, subtotal) {
@@ -54,20 +59,15 @@ function readPayments(input, paymentMethods) {
     const payment = { method: method.ledgerMethod, methodId: method.id, methodName: method.name, rate: method.rate, base, surcharge, amount }
     if (entry.attachment == null) return { ...payment, attachment: null, attachmentName: null }
 
-    const { name, bytes } = entry.attachment
-    validate(bytes instanceof Uint8Array && bytes.byteLength <= maxAttachment, 'El comprobante debe pesar hasta 5 MB.')
-    const attachment = Buffer.from(bytes)
-    const format = signatures.find(([, signature]) => attachment.subarray(0, signature.length).equals(signature))
-    validate(format, 'Adjuntá un comprobante PDF, PNG o JPG válido.')
-    const fileName = readText(name, undefined, 'el nombre del comprobante', 120)
-    const safeName = fileName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\.[^.]*$/, '')
-    return { ...payment, attachment, attachmentName: `${safeName || 'comprobante'}.${format[0]}` }
+    const { name, bytes } = readAttachment(entry.attachment, 'comprobante')
+    return { ...payment, attachment: bytes, attachmentName: name }
   })
 }
 
 function createSalesService(database, sales, cash, inventory) {
   const paymentMethods = createPaymentMethods(database)
   const capitalRepository = createCapitalRepository(database)
+  const combos = createCombosService(database, inventory)
   const unavailableWarning = 'Quitá los productos no disponibles del carrito antes de confirmar la venta.'
   const quantities = draft => new Map((draft.lines ?? []).map(line => [line.itemId, line.quantity]))
 
@@ -76,11 +76,17 @@ function createSalesService(database, sales, cash, inventory) {
     validate(Array.isArray(rows) && rows.length <= 100, 'El carrito admite hasta cien productos o variantes.')
     const seen = new Set()
     const lines = []
+    const demand = new Map()
+    let stockWarning = ''
+    function requireStock(id, quantity, stock, name) {
+      const total = (demand.get(id)?.quantity ?? 0n) + quantity
+      demand.set(id, { quantity: total, stock, name })
+    }
     for (const row of rows) {
       const id = readId(row?.itemId, undefined, 'El producto no es válido.')
       validate(!seen.has(id), 'El carrito tiene un SKU repetido.')
       seen.add(id)
-      const item = sales.getItem(id)
+      const item = sales.getItem(id) ?? combos.get(id)
       if (!item?.active) {
         validate(priorQuantities?.has(id) && priorQuantities.get(id) === row.quantity, unavailableWarning)
         continue
@@ -88,33 +94,50 @@ function createSalesService(database, sales, cash, inventory) {
       const quantity = readDecimal(row.quantity, 'quantity', 'la cantidad', item.fractional ? 3 : 0) * (item.fractional ? 1 : 1000)
       validate(quantity > 0, 'La cantidad debe ser mayor a cero.', 'quantity')
       const variant = [item.valueOne, item.valueTwo].filter(Boolean).join(' · ')
-      const label = variant ? `${item.name} · ${variant}` : item.name
-      if (!priorQuantities) {
-        validate(item.stock >= quantity, `Stock insuficiente para ${label}.`, 'quantity')
+      let combo
+      if (item.isCombo) {
+        validate(priorQuantities || draft.comboRevisions?.[id] === item.revision,
+          `Cambió el combo ${item.name}. Revisá el carrito antes de confirmar.`)
+        if (item.reason) stockWarning ||= `${item.name} · ${item.reason}`
+        const components = item.components.map(({ itemId, productId, name, sku, quantity: units, cost, price, stock }) => {
+          requireStock(itemId, BigInt(units) * BigInt(quantity / 1000), stock, name)
+          return { itemId, productId, name, sku, quantity: units, cost, price }
+        })
+        combo = { id, productId: item.productId, name: item.name, sku: item.sku, components,
+          discount: item.discount, discountMode: item.discountMode, discountValue: item.discountValue,
+          price: item.price, cost: item.cost }
+      } else {
+        requireStock(id, BigInt(quantity), item.stock, variant ? `${item.name} · ${variant}` : item.name)
       }
       const subtotal = roundRatio(BigInt(quantity) * BigInt(item.price), 1000)
+      validate(item.cost !== null, 'El costo de los componentes supera el máximo admitido.')
       const costSubtotal = roundRatio(BigInt(quantity) * BigInt(item.cost), 1000)
       validate(subtotal <= maxTotal && costSubtotal <= maxTotal, 'La cantidad supera el límite de importes del carrito.')
-      lines.push({ ...item, variant, quantity, subtotal, costSubtotal })
+      lines.push({ ...item, variant, quantity, subtotal, costSubtotal, ...(combo ? { combo } : {}) })
     }
+    for (const { quantity, stock, name } of demand.values()) {
+      if (quantity > BigInt(stock)) stockWarning ||= `Stock insuficiente para ${name} considerando todo el carrito.`
+    }
+    validate(priorQuantities || !stockWarning, stockWarning, 'quantity')
     const subtotal = lines.reduce((sum, line) => sum + line.subtotal, 0)
     const discount = readDiscount(draft, subtotal)
     const total = subtotal - discount
     validate(discount <= subtotal, 'El descuento supera el subtotal.', 'discount')
     validate(total <= maxTotal, 'El total supera el importe máximo.')
     const note = readText(draft.note ?? '', 'note', 'la nota', 1000, false)
-    return { lines, subtotal, discount, total, note }
+    return { lines, subtotal, discount, total, note, demand, stockWarning }
   }
 
   function readCart() {
     const draft = sales.getCart()
     try {
-      const totals = compute(draft, quantities(draft))
+      const { demand, stockWarning, ...totals } = compute(draft, quantities(draft))
       const warnings = []
+      if (stockWarning) warnings.push(stockWarning)
       if (totals.lines.length < (draft.lines?.length ?? 0)) warnings.push(unavailableWarning)
       if (draft.surchargeMode && draft.surchargeMode !== 'none') warnings.push('El recargo manual del borrador fue reemplazado por el recargo de cada forma de pago.')
       const warning = warnings.join(' ') || null
-      return { draft, totals, warning }
+      return { draft, totals, warning, stockWarning }
     } catch (error) {
       if (!(error instanceof ValidationError)) throw error
       return { draft, totals: null, warning: error.message }
@@ -123,7 +146,8 @@ function createSalesService(database, sales, cash, inventory) {
 
   function getRegister() {
     return transaction(database, () => ({
-      ...readCart(), catalog: sales.listCatalog(), cashOpen: Boolean(cash.getActive()),
+      ...readCart(), catalog: [...sales.listCatalog(), ...combos.list().filter(combo => combo.active)],
+      cashOpen: Boolean(cash.getActive()),
       cashInitialized: Boolean(capitalRepository.getState()?.initialized),
     }), false)
   }
@@ -136,7 +160,10 @@ function createSalesService(database, sales, cash, inventory) {
         lines: input.lines, note: input.note,
         discountMode: input.discountMode, discount: input.discount,
       }
-      compute(draft, quantities(current))
+      const { lines, note } = compute(draft, quantities(current))
+      draft.note = note
+      const comboRevisions = Object.fromEntries(lines.filter(line => line.isCombo).map(line => [line.id, line.revision]))
+      if (Object.keys(comboRevisions).length) draft.comboRevisions = comboRevisions
       draft.lines = (draft.lines ?? []).map(({ itemId, quantity }) => ({ itemId, quantity }))
       sales.setCart(draft)
       return readCart()
@@ -164,8 +191,11 @@ function createSalesService(database, sales, cash, inventory) {
       const before = readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, 'La página no es válida.')
       const status = input.status || null
       validate(status === null || ['paid', 'partial', 'pending', 'canceled'].includes(status), 'El estado de pago no es válido.')
-      validate(!input.ticket || /^\d+$/.test(String(input.ticket)), 'Ingresá un número de ticket válido.')
-      const ticket = input.ticket ? readId(Number(input.ticket), undefined, 'Ingresá un número de ticket válido.') : null
+      const rawTicket = typeof input.ticket === 'string' ? input.ticket.trim() : input.ticket
+      const hasTicket = rawTicket != null && rawTicket !== ''
+      validate(!hasTicket || typeof rawTicket === 'number' || (typeof rawTicket === 'string' && /^\d+$/.test(rawTicket)),
+        'Ingresá un número de ticket válido.')
+      const ticket = hasTicket ? readId(Number(rawTicket), undefined, 'Ingresá un número de ticket válido.') : null
       const filters = { ...period, status, ticket,
         customer: readText(input.customer ?? '', undefined, 'el cliente', 120, false),
         method: input.method ? readText(input.method, undefined, 'la forma de pago', 36) : null }
@@ -240,10 +270,10 @@ function createSalesService(database, sales, cash, inventory) {
       const total = cart.total + surcharge
       validate(total <= maxTotal, 'El total con recargos supera el máximo permitido.')
       const saleId = sales.createSale(key, input.type, debtor, { ...cart, surcharge, total })
-      for (const line of cart.lines) {
-        sales.createLine(saleId, line)
-        const before = inventory.findItem(line.id)
-        const updated = inventory.updateStock(line.id, before.stockUnits - line.quantity, before.costCents, false)
+      for (const line of cart.lines) sales.createLine(saleId, line)
+      for (const [id, { quantity }] of cart.demand) {
+        const before = inventory.findItem(id)
+        const updated = inventory.updateStock(id, before.stockUnits - Number(quantity), before.costCents, false)
         inventory.recordMovement('sale', before, updated, `Venta #${saleId}`)
       }
       recordPayments(key, saleId, entries, session, 'initial')
@@ -283,6 +313,20 @@ function createSalesService(database, sales, cash, inventory) {
       const sale = sales.getSale(id)
       validate(sale && !sale.canceledAt, 'La venta no está disponible para anular.')
       const reason = readText(input.reason, 'reason', 'el motivo de anulación', 250)
+      const restored = new Map()
+      for (const line of sales.listLines(id)) {
+        if (!line.combo) continue
+        for (const component of line.combo.components) {
+          const units = component.quantity * (line.quantity / 1000)
+          restored.set(component.itemId, (restored.get(component.itemId) ?? 0) + units)
+        }
+      }
+      for (const [itemId, units] of restored) {
+        const before = inventory.findStockItem(itemId)
+        validate(before && before.stockUnits + units <= maxStock, 'La devolución de componentes supera el límite de stock admitido.')
+        const updated = inventory.updateStock(itemId, before.stockUnits + units, before.costCents, false)
+        inventory.recordMovement('adjustment', before, updated, `Devolución de componentes por anulación de la venta #${id}`)
+      }
       sales.cancelSale(id, reason)
       return saleDetails(sales.getSale(id))
     }))

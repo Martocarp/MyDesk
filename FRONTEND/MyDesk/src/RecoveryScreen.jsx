@@ -94,18 +94,18 @@ export default function RecoveryScreen({ screen, onContinue, onVerified, onReset
               {view === 'verify-recovery' ? (
                 <label className="access-field">
                   Código de recuperación
-                  <input name="code" required autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false} />
+                  <input name="code" placeholder="Ingresá el código de recuperación" required autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false} />
                 </label>
               ) : (
                 <>
                   <label className="access-field">
                     Nueva contraseña
-                    <input name="password" type="password" minLength={8} maxLength={128} autoComplete="new-password" required autoFocus />
+                    <input name="password" placeholder="Ingresá la nueva contraseña" type="password" minLength={8} maxLength={128} autoComplete="new-password" required autoFocus />
                     <small>Usá al menos 8 caracteres.</small>
                   </label>
                   <label className="access-field">
                     Confirmá la nueva contraseña
-                    <input name="confirmation" type="password" minLength={8} maxLength={128} autoComplete="new-password" required />
+                    <input name="confirmation" placeholder="Repetí la nueva contraseña" type="password" minLength={8} maxLength={128} autoComplete="new-password" required />
                   </label>
                 </>
               )}

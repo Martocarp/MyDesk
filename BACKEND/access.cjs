@@ -2,6 +2,7 @@ const { clipboard, ipcMain, nativeImage, shell } = require('electron')
 const { createPaymentMethods } = require('./payment-methods.cjs')
 const { hashSecret, matchesSecret, issueRecoveryCode } = require('./access-hash.cjs')
 const { createRecovery } = require('./access-recovery.cjs')
+const { readText, ValidationError } = require('./validation.cjs')
 
 const recoveryEmail = 'martogithub@gmail.com'
 const recoverySubject = 'RECUPERACION DE CONTRASEÑA MyDESK'
@@ -18,7 +19,6 @@ const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 const jpegSignature = Buffer.from([255, 216, 255])
 
 const failure = (message, field) => ({ ok: false, message, field })
-const cleanText = (value) => typeof value === 'string' && !value.includes('\0') ? value.trim() : ''
 const validPassword = (value) => typeof value === 'string' && value.trim() && value.length >= 8 && value.length <= 128
 
 function normalizeLogo(bytes) {
@@ -91,10 +91,14 @@ function registerAccessIpc(database, assertTrustedSender) {
 
   function readProfileInput(input) {
     const { name, category, theme, logo } = input ?? {}
-    const businessName = cleanText(name)
-    const businessCategory = cleanText(category)
-    if (!businessName || businessName.length > 100) return failure('Ingresá un nombre de hasta 100 caracteres.', 'name')
-    if (!businessCategory || businessCategory.length > 100) return failure('Ingresá un rubro de hasta 100 caracteres.', 'category')
+    let businessName, businessCategory
+    try {
+      businessName = readText(name, 'name', 'el nombre del negocio', 100)
+      businessCategory = readText(category, 'category', 'el rubro', 100)
+    } catch (error) {
+      if (error instanceof ValidationError) return failure(error.message, error.field)
+      throw error
+    }
     if (!themes.has(theme)) return failure('Elegí un color principal válido.', 'theme')
     const logoPng = logo == null ? null : normalizeLogo(logo)
     if (logo != null && !logoPng) return failure('Elegí un PNG o JPG válido de hasta 2 MB y 4096 píxeles por lado.', 'logo')

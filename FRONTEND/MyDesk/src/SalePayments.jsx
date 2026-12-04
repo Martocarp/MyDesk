@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { decimalInput, money, percent } from './commercial.js'
 import usePaymentMethods from './usePaymentMethods.js'
 import Modal from './Modal.jsx'
-import { fileTypes, readSaleFiles } from './sale-files.js'
+import { fileTypes, readSaleFile, readSaleFiles } from './sale-files.js'
+import { parseDecimal } from './form-values.js'
 
 function paymentRow(amount, method) {
   return { id: crypto.randomUUID(), amount, method, file: null }
@@ -12,49 +13,55 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
   const { rows, loadError, reload } = usePaymentMethods()
   const operationKey = useRef(null)
   const [type, setType] = useState(debt || !cashOpen ? 'debt' : 'ticket')
-  const [payments, setPayments] = useState(() => cashOpen
-    ? [paymentRow(decimalInput((debt?.balance ?? checkout?.total ?? 0) / 100), preferredPayment)]
+  const total = debt?.balance ?? checkout.total
+  const [payments, setPayments] = useState(() => cashOpen && total > 0
+    ? [paymentRow(decimalInput(total / 100), preferredPayment)]
     : [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [files, setFiles] = useState([])
-  const total = debt?.balance ?? checkout.total
   const methods = (rows ?? []).filter(method => method.active)
   const methodById = new Map(methods.map(method => [method.id, method]))
   const defaultMethod = methodById.get(preferredPayment) ?? methodById.get('cash')
   const priced = payments.map(payment => {
     const method = methodById.get(payment.method) ?? defaultMethod
-    const valid = /^\d{1,10}(?:[,.]\d{1,2})?$/.test(payment.amount.trim())
-    const base = valid ? Math.round(Number(payment.amount.replace(',', '.')) * 100) : 0
-    const surcharge = method ? Number((BigInt(base) * BigInt(method.rate) + 5000n) / 10000n) : 0
+    const base = parseDecimal(payment.amount, 2)
+    const surcharge = base > 0 && method ? Number((BigInt(base) * BigInt(method.rate) + 5000n) / 10000n) : null
     return { ...payment, method, base, surcharge }
   })
-  const paid = priced.reduce((sum, row) => sum + row.base, 0)
-  const surcharge = priced.reduce((sum, row) => sum + row.surcharge, 0)
+  const validAmounts = priced.every(row => row.surcharge !== null && row.base + row.surcharge <= 999999999999)
+  const paid = validAmounts ? priced.reduce((sum, row) => sum + row.base, 0) : null
+  const surcharge = validAmounts ? priced.reduce((sum, row) => sum + row.surcharge, 0) : null
 
   function changeType(value) {
+    setError('')
     setType(value)
     setPayments(value === 'ticket' && total ? [paymentRow(decimalInput(total / 100), preferredPayment)] : [])
   }
 
   function changeRow(id, changes) {
+    setError('')
     setPayments(previous => previous.map(row => row.id === id ? { ...row, ...changes } : row))
   }
 
   async function submit(event) {
     event.preventDefault()
     if (busy || (cashOpen && (!rows || loadError))) return
-    const debtor = new FormData(event.currentTarget).get('debtor')
+    const debtor = new FormData(event.currentTarget).get('debtor')?.trim()
+    if (!debt && type === 'debt' && !debtor) {
+      setError('Completá el nombre del deudor.')
+      return
+    }
+    if (!validAmounts) {
+      setError('Ingresá importes de pago mayores a cero, con hasta dos decimales y dentro del máximo permitido.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      if (payments.some(row => row.file?.size > 5 * 1024 * 1024)) {
-        setError('Cada comprobante debe pesar hasta 5 MB.')
-        return
-      }
       const entries = await Promise.all(priced.map(async ({ amount, method, file }) => ({
         amount, method: method.id, expectedRate: method.rate,
-        attachment: file ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null,
+        attachment: file ? await readSaleFile(file) : null,
       })))
       operationKey.current ??= crypto.randomUUID()
       const input = { operationKey: operationKey.current, payments: entries }
@@ -75,9 +82,9 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
   const subtitle = <p className="inventory-meta">{debt ? 'Saldo base' : 'Importe base de la venta'} · {money(total)}</p>
   const paymentTotal = (
     <div className="ticket-payment-total">
-      <span>Total a cobrar</span><strong className="sale-accent">{money(paid + surcharge)}</strong>
-      <small>{paid >= total ? 'Pago completo' : paid > 0 ? 'Pago parcial' : 'Pendiente de cobro'}</small>
-      {paid < total && <small>Saldo pendiente · {money(total - paid)}</small>}
+      <span>Total a cobrar</span><strong className="sale-accent">{validAmounts ? money(paid + surcharge) : '—'}</strong>
+      {validAmounts && <small>{paid > total ? 'Los pagos superan el importe base' : paid === total ? 'Pago completo' : paid > 0 ? 'Pago parcial' : 'Pendiente de cobro'}</small>}
+      {validAmounts && paid < total && <small>Saldo pendiente · {money(total - paid)}</small>}
     </div>
   )
   const feedback = error && <p className="inventory-error" role="alert">{error}</p>
@@ -95,7 +102,7 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
             )}
             {!debt && (
               <label className="inventory-field">{type === 'debt' ? 'Nombre del deudor' : 'Cliente (opcional)'}
-                <input name="debtor" maxLength={120} required={type === 'debt'} />
+                <input name="debtor" maxLength={120} placeholder="Ingresá el nombre" required={type === 'debt'} />
               </label>
             )}
             {!cashOpen && <p className="commercial-muted inventory-field-wide">Caja está cerrada. Podés registrar una venta a cuenta sin cobro inicial.</p>}
@@ -116,10 +123,10 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
                     <label className="inventory-field">
                       Importe base (ARS)
                       <input value={payment.amount} onChange={event => changeRow(payment.id, { amount: event.target.value })}
-                        inputMode="decimal" maxLength={13} required />
+                        inputMode="decimal" maxLength={13} placeholder="0,00" required />
                     </label>
                     <p className="commercial-muted inventory-field-wide">
-                      Recargo {percent(payment.method?.rate ?? 0)} · {money(payment.surcharge)} · A cobrar {money(payment.base + payment.surcharge)}
+                      Recargo {percent(payment.method?.rate ?? 0)}{payment.surcharge !== null && ` · ${money(payment.surcharge)} · A cobrar ${money(payment.base + payment.surcharge)}`}
                     </p>
                     <details className="sale-extras inventory-field-wide">
                       <summary>Comprobante del pago{payment.file && ' · Seleccionado'}</summary>
@@ -135,9 +142,9 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
                 ))}
                 <button type="button" className="inventory-secondary" disabled={payments.length >= 10} onClick={() => {
                   markChanged()
-                  setPayments(previous => [...previous, paymentRow(decimalInput(Math.max(0, total - paid) / 100), preferredPayment)])
+                  setPayments(previous => [...previous, paymentRow(validAmounts && paid < total ? decimalInput((total - paid) / 100) : '', preferredPayment)])
                 }}>Agregar pago</button>
-                <p className="commercial-muted">Base de los pagos {money(paid)} · Recargo total {money(surcharge)}</p>
+                {validAmounts && <p className="commercial-muted">Base de los pagos {money(paid)} · Recargo total {money(surcharge)}</p>}
               </div>
             )}
           </fieldset>

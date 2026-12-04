@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { parseDecimal } from './form-values.js'
 import Modal from './Modal.jsx'
 
 const amount = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' })
@@ -49,6 +50,10 @@ export default function InventoryMovement({ editor, onClose, onSave }) {
     event.preventDefault()
     if (busy) return
     const input = Object.fromEntries(new FormData(event.currentTarget))
+    const added = parseDecimal(input.quantity, 3)
+    if (added === null || added === 0) { setError('Ingresá una cantidad mayor a cero, con hasta tres decimales.'); return }
+    if (parseDecimal(input.cost, 2) === null) { setError('Ingresá un costo válido desde cero, con hasta dos decimales.'); return }
+    if (!input.reason.trim()) { setError('Completá el motivo de la reposición.'); return }
     setBusy(true)
     setError('')
     try {
@@ -97,9 +102,9 @@ export default function InventoryMovement({ editor, onClose, onSave }) {
             </>
           ) : (
             <fieldset className="inventory-fields" disabled={busy}>
-              <label className="inventory-field">Cantidad<input name="quantity" inputMode="decimal" maxLength={14} required autoFocus /></label>
-              <label className="inventory-field">Costo de adquisición<input name="cost" inputMode="decimal" maxLength={13} required /></label>
-              <label className="inventory-field inventory-field-wide">Motivo<textarea name="reason" maxLength={250} rows={2} required /></label>
+              <label className="inventory-field">Cantidad<input name="quantity" inputMode="decimal" placeholder="Ingresá la cantidad" maxLength={14} required autoFocus /></label>
+              <label className="inventory-field">Costo de adquisición<input name="cost" inputMode="decimal" placeholder="0,00" maxLength={13} required /></label>
+              <label className="inventory-field inventory-field-wide">Motivo<textarea name="reason" placeholder="Escribí el motivo de la reposición" maxLength={250} rows={2} required /></label>
             </fieldset>
           )}
           {error && <p className="inventory-error" role="alert">{error}</p>}

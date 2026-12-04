@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Modal from './Modal.jsx'
+import ComboContents from './ComboContents.jsx'
 import { methods, money, percent, quantity, saleStatus, statusNames, timestamp } from './commercial.js'
 import { fileTypes, readSaleFiles } from './sale-files.js'
 
@@ -26,12 +27,14 @@ export default function SaleDetail({ id, cashOpen, businessName, onClose, onPaym
   async function submit(event) {
     event.preventDefault()
     if (busy) return
+    const fields = new FormData(event.currentTarget)
+    const reason = fields.get('reason')?.trim()
+    if (action === 'cancel' && !reason) { setError('Completá el motivo de anulación.'); return }
     setBusy(true)
     setError('')
-    const fields = new FormData(event.currentTarget)
     try {
       let result
-      if (action === 'cancel') result = await window.mydesk.cancelSale({ saleId: id, reason: fields.get('reason') })
+      if (action === 'cancel') result = await window.mydesk.cancelSale({ saleId: id, reason })
       else {
         const documents = await readSaleFiles(fields.getAll('documents').filter(file => file.name))
         operationKey.current ??= crypto.randomUUID()
@@ -77,7 +80,9 @@ export default function SaleDetail({ id, cashOpen, businessName, onClose, onPaym
               <table className="transaction-table">
                 <thead><tr><th>Producto</th><th>Cant.</th><th>Precio unitario</th><th>Subtotal</th></tr></thead>
                 <tbody>{sale.lines.map(line => <tr key={line.itemId}>
-                  <td>{line.name}{line.variant && ` · ${line.variant}`}{line.brand && <> - <span className="product-brand">{line.brand}</span></>}</td>
+                  <td>{line.name}{line.combo && <><small className="sale-accent"> · COMBO</small>
+                    <ComboContents components={line.combo.components} /></>}
+                    {line.variant && ` · ${line.variant}`}{line.brand && <> - <span className="product-brand">{line.brand}</span></>}</td>
                   <td>{quantity(line.quantity)}</td><td>{money(line.price)}</td><td>{money(line.subtotal)}</td>
                 </tr>)}</tbody>
               </table>
@@ -121,7 +126,7 @@ export default function SaleDetail({ id, cashOpen, businessName, onClose, onPaym
             {sale.note && <section><h3>Observaciones</h3><p>{sale.note}</p></section>}
             {action && <form className="commercial-form sale-detail-action" onSubmit={submit}>
               {action === 'attach' ? <label className="inventory-field">PDF o imágenes<input name="documents" type="file" accept={fileTypes} multiple required disabled={busy} /></label>
-                : <label className="inventory-field">Motivo de anulación<textarea name="reason" maxLength={250} required disabled={busy} /></label>}
+                : <label className="inventory-field">Motivo de anulación<textarea name="reason" placeholder="Escribí el motivo de anulación" maxLength={250} required disabled={busy} /></label>}
               <div className="commercial-actions">
                 <button type="button" className="inventory-secondary" disabled={busy} onClick={() => { setError(''); setAction(null) }}>Cancelar acción</button>
                 <button type="submit" className={action === 'cancel' ? 'inventory-danger' : 'primary-button'} disabled={busy}>

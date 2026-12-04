@@ -5,14 +5,14 @@
 | Campo | Estado |
 | --- | --- |
 | Rama activa | `feat/inventario-fase-2`. |
-| Tarea aprobada | Mover la configuración del capital inicial al primer ingreso a Caja. |
-| Implementado | Alta habitual del negocio, modal de capital en Caja, validación de operaciones pendientes y migración del estado de los comercios con capital o actividad previa. |
-| Probado | `npm test` (28 pruebas), `npm run lint`, `npm run build` y recorrido en perfiles descartables en Electron a 660 × 520. |
-| Aprobación | Corrección pendiente de revisión del usuario. |
-| Pendientes | Caja sigue mostrando por separado los cobros por tarjeta sin liquidación verificable. Los tickets anteriores a la migración solo muestran marca si existe un dato histórico. |
-| Próxima tarea | Revisar el alta habitual y la confirmación de capital al entrar a Caja. |
-| Razonamiento recomendado | **MEDIUM** por la verificación conjunta de la interfaz y la persistencia de Caja. |
-| Último commit | `feat: corregir recuperación de acceso y renovar inventario`. |
+| Tarea aprobada | Fase 5 · Combos de productos. |
+| Implementado | Pestaña Combos, precio fijo con métricas vigentes y advertencia de pérdida, stock compartido en Ventas y ticket histórico con devolución de componentes en la anulación. |
+| Probado | `npm test` (36 pruebas), `npm run lint`, `npm run build` y recorrido en Electron con reinicio y perfil descartable. |
+| Aprobación | Fase 4 aprobada. Fase 5 en revisión. |
+| Pendientes | Revisión visual del usuario y aprobación para iniciar la fase 6. |
+| Próxima tarea | Revisar la pestaña Combos, su editor y los tickets en la ventana habitual del comercio. |
+| Razonamiento recomendado | **LOW** para revisar los campos y las alertas en la interfaz. |
+| Último commit | `feat: incorporar combos y validaciones de formularios`. |
 
 ## Módulos en revisión
 
@@ -38,4 +38,8 @@
 - En Caja se verificaron la apertura, los errores de validación, el descarte de cambios, el foco al cerrar, ingresos y egresos, cobros de ventas y deudas, el arqueo con diferencia, la consulta de movimientos y sesiones, la ocultación de importes y la persistencia tras reiniciar. Se verificó por separado que la paginación de la jornada no duplica movimientos de distintas sesiones.
 - La migración 13 agrega capital inicial, documentos de ventas y marca histórica. En Electron se verificó capital de $150,00, apertura por $20,00 sin duplicar fondos, venta mixta por $231,25 con descuento y recargo, un PDF durante la venta y una imagen incorporada después. Se combinaron filtros de cliente, ticket, estado y forma de pago. Se consultó el mes anterior desde Caja con el dinero disponible en $381,25 antes y después de reiniciar.
 - La migración 14 incorpora el estado de configuración de Caja. Las pruebas verificaron la detección de capital previo y de actividad histórica, la reversión de un fallo al guardar y el rechazo de operaciones antes de configurar. En Electron se confirmó que aplazar el modal hace que vuelva al regresar a Caja, que ambos caminos guardan un único registro y que la apertura, el cierre y el reinicio conservan los saldos.
+- La fase 4 mantiene el esquema SQLite. Las pruebas agregadas cubren campos obligatorios omitidos o inválidos, redondeo y fracciones, normalización de texto, límites de calendario y el rechazo de un comprobante con extensión incorrecta sin cambios en el carrito, el stock ni Caja.
+- En Electron se comprobó el alta y la edición con su orden de campos correspondiente, la validación del margen, las tasas decimales, el pago mixto con adjuntos, los cobros de deuda, los filtros combinados, el arqueo y la opción de quitar el logo. El recorrido usó un comercio ficticio. Se revisaron Nuevo producto y Caja en ventana compacta a 660 × 520, además del recorrido a 1366 × 900.
+- La migración 15 agrega la categoría administrada, el tipo combo, las composiciones persistentes y la copia histórica por línea de venta. Las pruebas de fase 5 verifican descuentos fijos y porcentuales, agrupación de componentes, stock compartido y reversión transaccional, advertencias de rentabilidad, deudas, Caja, Dashboard, anulaciones y reapertura de SQLite.
+- En Electron se verificaron el alta con dos filas del mismo producto, el modal a 660 × 520, el filtro Requieren revisión y la venta por $72.000 de un combo marcado para revisión con un cobro de $30.000. Al reabrir la aplicación se conservaron la disponibilidad, la deuda y la composición histórica.
 - Para revisar visualmente, iniciar con `npm run dev -- "--user-data-dir=$perfilPrueba"`, usando una ruta temporal nueva. Repetir la apertura con el mismo perfil para comprobar persistencia. Revisar los cinco módulos a 1366 × 768, 1920 × 1080 y con una ventana reducida.

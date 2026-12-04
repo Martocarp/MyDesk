@@ -1,14 +1,7 @@
 import { useState } from 'react'
 import Modal from './Modal.jsx'
 import { money } from './commercial.js'
-
-function cents(value) {
-  const amount = value.trim()
-  if (!amount) return 0
-  if (!/^\d{1,10}(?:[,.]\d{1,2})?$/.test(amount)) return null
-  const [whole, fractional = ''] = amount.split(/[,.]/)
-  return Number(whole) * 100 + Number(fractional.padEnd(2, '0'))
-}
+import { parseDecimal } from './form-values.js'
 
 export default function CashCapital({ onClose, onSaved }) {
   const [mode, setMode] = useState('zero')
@@ -16,8 +9,8 @@ export default function CashCapital({ onClose, onSaved }) {
   const [physical, setPhysical] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const virtualCents = cents(virtual)
-  const physicalCents = cents(physical)
+  const virtualCents = virtual.trim() ? parseDecimal(virtual, 2) : 0
+  const physicalCents = physical.trim() ? parseDecimal(physical, 2) : 0
   const valid = mode === 'zero' || (virtualCents !== null && physicalCents !== null)
 
   async function submit(event) {

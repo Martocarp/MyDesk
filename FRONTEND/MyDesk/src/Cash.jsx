@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { methods, money, timestamp } from './commercial.js'
+import { parseDecimal } from './form-values.js'
 import Modal from './Modal.jsx'
 import CashCapital from './CashCapital.jsx'
 import DateFilter from './DateFilter.jsx'
@@ -245,14 +246,23 @@ function CashOperation({ mode, active, preferredPayment, formatMoney, onClose, o
   const opening = mode === 'open'
   const closing = mode === 'close'
   const methodsUnavailable = mode === 'movement' && (!paymentMethods || methodsError)
-  const difference = closing && /^\d{1,10}(?:[,.]\d{1,2})?$/.test(counted.trim())
-    ? Math.round(Number(counted.replace(',', '.')) * 100) - active.expected : null
+  const countedCents = parseDecimal(counted, 2)
+  const difference = closing && countedCents !== null ? countedCents - active.expected : null
   const [title, button, success] = actionLabels[mode]
 
   async function submit(event) {
     event.preventDefault()
     if (busy || methodsUnavailable) return
     const data = Object.fromEntries(new FormData(event.currentTarget))
+    const amount = parseDecimal(opening ? data.opening : closing ? data.counted : data.amount, 2)
+    if (amount === null || (!opening && !closing && amount === 0)) {
+      setError(`Ingresá ${opening ? 'el efectivo inicial' : closing ? 'el efectivo contado' : 'un importe mayor a cero'} con hasta dos decimales.`)
+      return
+    }
+    if (!opening && (!closing || difference !== 0) && !data.note.trim()) {
+      setError(closing ? 'Ingresá una observación para la diferencia de Caja.' : 'Completá el motivo del movimiento.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -279,15 +289,15 @@ function CashOperation({ mode, active, preferredPayment, formatMoney, onClose, o
         <div className="inventory-dialog-body">
           <fieldset className="inventory-fields" disabled={busy}>
             {opening ? <label className="inventory-field inventory-field-wide">Efectivo inicial (ARS)
-              <input name="opening" inputMode="decimal" defaultValue="0,00" maxLength={13} required autoFocus />
+              <input name="opening" inputMode="decimal" placeholder="0,00" maxLength={13} required autoFocus />
             </label> : closing ? <>
               <label className="inventory-field">Efectivo contado (ARS)
-                <input name="counted" inputMode="decimal" value={counted} maxLength={13} required autoFocus
+                <input name="counted" inputMode="decimal" value={counted} placeholder="0,00" maxLength={13} required autoFocus
                   onChange={event => setCounted(event.target.value)} />
               </label>
               {difference !== null && <p>Diferencia · {formatMoney(difference)}</p>}
               <label className="inventory-field inventory-field-wide">Observación
-                <textarea name="note" rows={2} maxLength={250} required={difference !== null && difference !== 0} />
+                <textarea name="note" rows={2} maxLength={250} placeholder="Escribí una observación" required={difference !== null && difference !== 0} />
               </label>
             </> : <>
               <label className="inventory-field">Clasificación
@@ -299,8 +309,8 @@ function CashOperation({ mode, active, preferredPayment, formatMoney, onClose, o
                 </select>}
                 {!paymentMethods && !methodsError && <small>Cargando formas de pago…</small>}
               </label>
-              <label className="inventory-field">Importe (ARS)<input name="amount" inputMode="decimal" maxLength={13} required /></label>
-              <label className="inventory-field inventory-field-wide">Motivo<textarea name="note" maxLength={250} required /></label>
+              <label className="inventory-field">Importe (ARS)<input name="amount" inputMode="decimal" placeholder="0,00" maxLength={13} required /></label>
+              <label className="inventory-field inventory-field-wide">Motivo<textarea name="note" placeholder="Escribí el motivo del movimiento" maxLength={250} required /></label>
             </>}
           </fieldset>
           {mode === 'movement' && methodsError && <p className="inventory-error" role="alert">No se pudieron cargar las formas de pago. <button

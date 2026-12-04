@@ -10,6 +10,8 @@ const themes = [
 
 async function configurationFrom(formData) {
   const { name, category, password, confirmation, theme, logo } = Object.fromEntries(formData)
+  if (!name.trim()) return { error: 'Completá el nombre del comercio.', field: 'name' }
+  if (!category.trim()) return { error: 'Completá el rubro del comercio.', field: 'category' }
   if (logo.size > 2 * 1024 * 1024) {
     return { error: 'El logo debe pesar hasta 2 MB.', field: 'logo' }
   }
@@ -64,11 +66,11 @@ export default function AccessScreen({ isSetup, initialMessage, notice, onSubmit
               <div className="field-grid">
                 <label className="access-field">
                   Nombre del comercio
-                  <input name="name" required maxLength={100} autoComplete="organization" autoFocus />
+                  <input name="name" placeholder="Ingresá el nombre del comercio" required maxLength={100} autoComplete="organization" autoFocus />
                 </label>
                 <label className="access-field">
                   Rubro del comercio
-                  <input name="category" required maxLength={100} />
+                  <input name="category" placeholder="Ingresá el rubro" required maxLength={100} />
                 </label>
               </div>
             )}
@@ -77,7 +79,7 @@ export default function AccessScreen({ isSetup, initialMessage, notice, onSubmit
               <label className="access-field">
                 Contraseña de acceso
                 <input
-                  type="password" name="password" required maxLength={128}
+                  type="password" name="password" placeholder="Ingresá la contraseña" required maxLength={128}
                   minLength={isSetup ? 8 : undefined}
                   autoComplete={isSetup ? 'new-password' : 'current-password'}
                   autoFocus={!isSetup} aria-describedby={isSetup ? 'password-hint' : undefined}
@@ -87,7 +89,7 @@ export default function AccessScreen({ isSetup, initialMessage, notice, onSubmit
               {isSetup && (
                 <label className="access-field">
                   Confirmá la contraseña
-                  <input type="password" name="confirmation" required maxLength={128} autoComplete="new-password" />
+                  <input type="password" name="confirmation" placeholder="Repetí la contraseña" required maxLength={128} autoComplete="new-password" />
                 </label>
               )}
             </div>

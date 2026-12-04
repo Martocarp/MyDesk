@@ -37,7 +37,13 @@ function registerSalesIpc(database, assertAccess) {
     if (canceled || !filePath) return { ok: true, canceled: true }
     assertAccess(event)
     if (openPdf && extname(filePath).toLowerCase() !== '.pdf') return { ok: false, message: 'Guardá la copia con extensión .pdf para abrirla.' }
-    await writeFile(filePath, result.data.bytes, { flag: 'wx' })
+    try {
+      await writeFile(filePath, result.data.bytes, { flag: 'wx' })
+    } catch (error) {
+      return { ok: false, message: error.code === 'EEXIST'
+        ? 'Ya existe un archivo con ese nombre. Elegí otro nombre para guardar la copia.'
+        : 'No se pudo guardar la copia. Elegí otra carpeta y volvé a intentar.' }
+    }
     if (openPdf) {
       assertAccess(event)
       if (await shell.openPath(filePath)) return { ok: false, message: 'Se guardó el PDF, pero Windows no pudo abrirlo.' }

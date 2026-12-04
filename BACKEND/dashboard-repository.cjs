@@ -28,7 +28,7 @@ function createDashboardRepository(database) {
   `)
   const products = database.prepare(`
     SELECT p.id, p.name FROM inventory_products p
-    WHERE p.active = 1 AND p.deleted_at IS NULL AND EXISTS (
+    WHERE p.active = 1 AND p.is_combo = 0 AND p.deleted_at IS NULL AND EXISTS (
       SELECT 1 FROM inventory_items i JOIN inventory_categories c ON c.id = COALESCE(i.category_id, p.category_id)
       WHERE i.product_id = p.id AND i.active = 1 AND i.deleted_at IS NULL AND c.active = 1 AND c.deleted_at IS NULL
     ) ORDER BY p.name COLLATE NOCASE, p.id
@@ -39,7 +39,7 @@ function createDashboardRepository(database) {
       (i.stock_units <= i.minimum_units) AS low, (i.cost_updated_at IS NULL OR i.cost_updated_at <= datetime('now', '-7 days')) AS stale
     FROM inventory_items i JOIN inventory_products p ON p.id = i.product_id
     JOIN inventory_categories c ON c.id = COALESCE(i.category_id, p.category_id)
-    WHERE p.active = 1 AND i.active = 1 AND c.active = 1
+    WHERE p.active = 1 AND p.is_combo = 0 AND i.active = 1 AND c.active = 1
       AND p.deleted_at IS NULL AND i.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY p.name COLLATE NOCASE, i.id
   `)
   return {

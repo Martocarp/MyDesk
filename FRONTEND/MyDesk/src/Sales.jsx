@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import SaleHistory from './SaleHistory.jsx'
 import SalePayments from './SalePayments.jsx'
+import ComboContents from './ComboContents.jsx'
 import { decimalInput, money, quantity } from './commercial.js'
+import { parseDecimal } from './form-values.js'
 import './Commercial.css'
 
 const normalize = value => value?.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
-const units = value => Math.round(Number(String(value).replace(',', '.')) * 1000)
 const withLines = draft => ({ ...draft, lines: draft.lines ?? [] })
 
 function ProductName({ item }) {
   const variant = [item.valueOne, item.valueTwo].filter(Boolean).join(' · ')
-  return <>{item.name}{variant && ` · ${variant}`}{item.brand && <> - <span className="product-brand">{item.brand}</span></>}</>
+  return <>{item.name}{item.isCombo && <small className="sale-accent">COMBO</small>}{variant && ` · ${variant}`}{item.brand && <> - <span className="product-brand">{item.brand}</span></>}</>
 }
 
 function Discount({ draft, onChange, onSave }) {
@@ -18,12 +19,17 @@ function Discount({ draft, onChange, onSave }) {
   return <fieldset className="ticket-discount">
     <legend>Descuento</legend>
     <label className="inventory-field">Tipo
-      <select value={mode} onChange={event => onSave({ discountMode: event.target.value, discount: draft.discount ?? '0' })}>
+      <select value={mode} onChange={event => {
+        const discountMode = event.target.value
+        if (discountMode === 'none') onSave({ discountMode, discount: '' })
+        else if (mode === 'none') onChange({ discountMode, discount: '' })
+        else onSave({ discountMode })
+      }}>
         <option value="none">Sin descuento</option><option value="percent">Porcentaje</option><option value="fixed">Importe fijo</option>
       </select>
     </label>
     {mode !== 'none' && <label className="inventory-field">{mode === 'percent' ? 'Porcentaje' : 'Importe (ARS)'}
-      <input inputMode="decimal" maxLength={13} value={draft.discount ?? '0'}
+      <input inputMode="decimal" maxLength={13} value={draft.discount ?? ''} placeholder="0,00"
         onChange={event => onChange({ discount: event.target.value })} onBlur={() => onSave({})} />
     </label>}
   </fieldset>
@@ -64,7 +70,8 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
   const byId = new Map(catalog.map(item => [item.id, item]))
   const priced = new Map((snapshot?.totals?.lines ?? []).map(item => [item.id, item]))
   const term = normalize(query.trim())
-  const filtered = catalog.filter(item => !term || [item.name, item.brand, item.sku, item.barcode, item.valueOne, item.valueTwo]
+  const filtered = catalog.filter(item => !term || [item.name, item.brand, item.sku, item.barcode, item.valueOne, item.valueTwo,
+    ...(item.isCombo ? ['combo', ...item.components.map(component => component.name)] : [])]
     .some(value => normalize(value)?.includes(term)))
   const blocked = draft.lines.some(line => !byId.has(line.itemId))
 
@@ -100,8 +107,8 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
   function stepQuantity(item, delta) {
     const existing = draft.lines.find(line => line.itemId === item.id)
     const step = item.fractional && item.stock < 1000 ? item.stock : 1000
-    const current = units(existing?.quantity ?? '0')
-    const next = decimalInput(Math.max(step, (Number.isFinite(current) ? current : 0) + delta * step) / 1000)
+    const current = parseDecimal(existing?.quantity, 3) ?? 0
+    const next = decimalInput(Math.max(step, current + delta * step) / 1000)
     if (existing) setQuantity(item.id, next, true)
     else edit({ lines: [...draft.lines, { itemId: item.id, quantity: next }] }, true)
   }
@@ -110,7 +117,7 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
     if (busy || blocked || !snapshot.cashInitialized || !draft.lines.length) return
     setBusy(true)
     const result = await persist(draft)
-    if (result?.totals) setCheckout({ revision: result.draft.revision, total: result.totals.total })
+    if (result?.totals && !result.stockWarning) setCheckout({ revision: result.draft.revision, total: result.totals.total })
     setBusy(false)
   }
 
@@ -145,7 +152,10 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
               </label>
               <ul className="commercial-list ticket-catalog" aria-label="Productos disponibles">
                 {filtered.map(item => <li key={item.id} className="commercial-line">
-                  <div><strong><ProductName item={item} /></strong><small>Stock {quantity(item.stock)}</small></div>
+                  <div><strong><ProductName item={item} /></strong>
+                    <small>{item.isCombo ? `Disponibles ${item.available}` : `Stock ${quantity(item.stock)}`}</small>
+                    {item.reason && <small>{item.reason}</small>}
+                  </div>
                   <strong className="transaction-amount">{money(item.price)}</strong>
                   <button type="button" className="inventory-secondary" disabled={Boolean(checkout) || busy || !item.stock}
                     onClick={() => stepQuantity(item, 1)}>Agregar</button>
@@ -160,16 +170,14 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
                   const subtotal = priced.get(line.itemId)?.subtotal
                   return <li key={line.itemId} className="ticket-cart-row">
                     <div><strong>{item ? <ProductName item={item} /> : 'Producto no disponible'}</strong>
-                      {item ? <small>{money(item.price)} por unidad</small> : <small>Quitalo del carrito para continuar.</small>}</div>
+                      {item ? <small>{money(item.price)} por unidad</small> : <small>Quitalo del carrito para continuar.</small>}
+                      {item?.isCombo && <ComboContents components={item.components} />}</div>
                     <div className="ticket-quantity">
                       <button type="button" className="inventory-quiet" aria-label="Disminuir cantidad" disabled={!item || Boolean(checkout) || busy}
                         onClick={() => stepQuantity(item, -1)}>−</button>
-                      <input aria-label={item ? `Cantidad de ${item.name}` : 'Cantidad'} inputMode="decimal" maxLength={14}
+                      <input aria-label={item ? `Cantidad de ${item.name}` : 'Cantidad'} inputMode="decimal" maxLength={14} placeholder="Ingresá la cantidad"
                         value={line.quantity} disabled={!item || Boolean(checkout) || busy}
-                        onChange={event => {
-                          const value = event.target.value
-                          setQuantity(line.itemId, value, /^\d{1,10}(?:[,.]\d{1,3})?$/.test(value) && units(value) > 0)
-                        }} onBlur={() => persist(draft)} />
+                        onChange={event => setQuantity(line.itemId, event.target.value, false)} onBlur={() => persist(draft)} />
                       <button type="button" className="inventory-quiet" aria-label="Aumentar cantidad" disabled={!item || Boolean(checkout) || busy}
                         onClick={() => stepQuantity(item, 1)}>+</button>
                     </div>
@@ -194,7 +202,7 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
                 <Discount draft={draft} onChange={changes => edit(changes)} onSave={changes => edit(changes, true)} />
                 <details className="sale-extras">
                   <summary>Observaciones{draft.note && ' · Agregadas'}</summary>
-                  <label className="inventory-field">Nota opcional<textarea rows={2} maxLength={1000} value={draft.note ?? ''}
+                  <label className="inventory-field">Nota opcional<textarea rows={2} maxLength={1000} value={draft.note ?? ''} placeholder="Escribí una observación"
                     onChange={event => edit({ note: event.target.value })} onBlur={() => persist(draft)} /></label>
                 </details>
                 <p className="commercial-muted">{!snapshot.cashInitialized ? 'Configurá el capital inicial desde Caja para confirmar ventas.'

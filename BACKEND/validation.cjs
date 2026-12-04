@@ -10,7 +10,8 @@ function validate(condition, message, field) {
 }
 
 function readText(value, field, label, max, required = true) {
-  validate(typeof value === 'string' && !value.includes('\0'), `Ingresá un valor válido en ${label}.`, field)
+  validate(typeof value === 'string' && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(value),
+    `Ingresá un valor válido en ${label}.`, field)
   const cleaned = value.trim().normalize('NFC')
   validate(!required || cleaned.length > 0, `Completá ${label}.`, field)
   validate(cleaned.length <= max, `Usá hasta ${max} caracteres en ${label}.`, field)
@@ -18,6 +19,7 @@ function readText(value, field, label, max, required = true) {
 }
 
 function readDecimal(value, field, label, decimals) {
+  validate(value != null && (typeof value !== 'string' || value.trim() !== ''), `Completá ${label}.`, field)
   const match = typeof value === 'string' && /^(\d{1,10})(?:[.,](\d{1,3}))?$/.exec(value.trim())
   const fraction = match?.[2] ?? ''
   const precision = decimals ? ` y hasta ${decimals} decimales` : ''

@@ -1,9 +1,12 @@
 const { ipcMain } = require('electron')
 const { createInventoryRepository } = require('./inventory-repository.cjs')
 const { createInventoryService } = require('./inventory-service.cjs')
+const { createCombosService } = require('./combos-service.cjs')
 
 function registerInventoryIpc(database, assertInventoryAccess) {
-  const inventory = createInventoryService(createInventoryRepository(database))
+  const repository = createInventoryRepository(database)
+  const inventory = createInventoryService(repository)
+  const combos = createCombosService(database, repository)
   const handlers = {
     'inventory:list': inventory.list,
     'inventory:options': inventory.options,
@@ -15,6 +18,11 @@ function registerInventoryIpc(database, assertInventoryAccess) {
     'inventory:delete-category': inventory.deleteCategory,
     'inventory:restock': inventory.restock,
     'inventory:history': inventory.history,
+    'inventory:combos': combos.inventory,
+    'inventory:preview-combo': combos.preview,
+    'inventory:save-combo': combos.save,
+    'inventory:set-combo-active': combos.setActive,
+    'inventory:delete-combo': combos.delete,
   }
 
   for (const [channel, action] of Object.entries(handlers)) {

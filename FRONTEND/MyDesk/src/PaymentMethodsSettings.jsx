@@ -2,6 +2,7 @@ import { useState } from 'react'
 import InventoryConfirm from './InventoryConfirm.jsx'
 import Modal from './Modal.jsx'
 import { decimalInput, percent } from './commercial.js'
+import { parseDecimal } from './form-values.js'
 
 function PaymentMethodForm({ method, onClose, onSave }) {
   const [busy, setBusy] = useState(false)
@@ -12,8 +13,8 @@ function PaymentMethodForm({ method, onClose, onSave }) {
     event.preventDefault()
     if (busy) return
     const { name, rate } = Object.fromEntries(new FormData(event.currentTarget))
-    if (!name.trim() || !/^\d{1,10}(?:[,.]\d{1,2})?$/.test(rate.trim())) {
-      setError('Ingresá un nombre y un recargo desde cero, con hasta dos decimales.')
+    if (!name.trim() || parseDecimal(rate, 2) === null) {
+      setError(!name.trim() ? 'Completá el nombre de la forma de pago.' : 'Ingresá un recargo desde cero, con hasta dos decimales.')
       return
     }
     setBusy(true)
@@ -34,9 +35,9 @@ function PaymentMethodForm({ method, onClose, onSave }) {
       {requestClose => <form onSubmit={save} aria-busy={busy}>
         <div className="inventory-dialog-body">
           <fieldset className="inventory-fields inventory-fields-single" disabled={busy}>
-            <label className="inventory-field">Nombre<input name="name" autoFocus required maxLength={80} defaultValue={method?.name} /></label>
+            <label className="inventory-field">Nombre<input name="name" placeholder="Ingresá el nombre de la forma de pago" autoFocus required maxLength={80} defaultValue={method?.name} /></label>
             <label className="inventory-field">Recargo (%)<input name="rate" inputMode="decimal" required maxLength={13}
-              defaultValue={method ? decimalInput(method.rate / 100) : '0'} /></label>
+              placeholder="0,00" defaultValue={method ? decimalInput(method.rate / 100) : undefined} /></label>
           </fieldset>
           {error && <p className="inventory-error" role="alert">{error}</p>}
         </div>
