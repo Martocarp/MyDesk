@@ -9,6 +9,7 @@ function registerInventoryIpc(database, assertInventoryAccess) {
   const combos = createCombosService(database, repository)
   const handlers = {
     'inventory:list': inventory.list,
+    'inventory:page': inventory.page,
     'inventory:options': inventory.options,
     'inventory:save-category': inventory.saveCategory,
     'inventory:save-product': inventory.saveProduct,

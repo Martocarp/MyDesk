@@ -2,35 +2,37 @@ const { transaction } = require('../database/database.cjs')
 const { validate, readDecimal, readId, readText, ValidationError } = require('../validators/validation.cjs')
 const { resultOf } = require('../utils/commercial-errors.cjs')
 const { roundRatio, operationKey } = require('../utils/commercial-values.cjs')
+const { createOperationRequests } = require('../utils/operation-requests.cjs')
 const { createPaymentMethods } = require('./payment-methods.cjs')
 const { createCapitalRepository } = require('./business-capital.cjs')
 const { localPeriod } = require('../utils/local-period.cjs')
 const { createCombosService } = require('./combos-service.cjs')
+const { validAttachment } = require('../validators/attachment.cjs')
+const { validatePdfs } = require('../validators/pdf.cjs')
+const { safe, sum } = require('../utils/exact-integers.cjs')
 
 const maxTotal = 999999999999
 const maxStock = 9999999999999
 const maxAttachment = 5 * 1024 * 1024
+const maxTicketBytes = 25 * 1024 * 1024
+const maxTicketFiles = 25
 const signatures = [
   ['pdf', Buffer.from('%PDF-')], ['png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])],
   ['jpg', Buffer.from([255, 216, 255])],
 ]
 
-function readAttachment(file, label) {
+function readAttachment(file, label, decodeImage) {
   const name = readText(file?.name, undefined, `el nombre del ${label}`, 120)
   validate(file.bytes instanceof Uint8Array && file.bytes.length <= maxAttachment, `Cada ${label} debe pesar hasta 5 MB.`)
   const bytes = Buffer.from(file.bytes)
   const format = signatures.find(([, signature]) => bytes.subarray(0, signature.length).equals(signature))?.[0]
   const extension = /\.([a-z]+)$/i.exec(name)?.[1].toLowerCase()
   validate(format && (extension === format || (format === 'jpg' && extension === 'jpeg')), 'Adjuntá PDF, PNG o JPG con su extensión correspondiente.')
+  validate(format === 'pdf' || validAttachment(format, bytes), 'El archivo está dañado, está incompleto o supera las dimensiones admitidas.')
+  validate(format === 'pdf' || !decodeImage || decodeImage(bytes), 'La imagen no se pudo decodificar.')
   const safeName = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\.[^.]*$/, '').replace(/^[. ]+|[. ]+$/g, '')
   const reserved = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/iu.test(safeName)
-  return { name: `${reserved ? label : safeName || label}.${format}`, bytes }
-}
-
-function readDocuments(input) {
-  const files = input ?? []
-  validate(Array.isArray(files) && files.length <= 5, 'Podés adjuntar hasta cinco documentos por operación.')
-  return files.map(file => readAttachment(file, 'documento'))
+  return { name: `${reserved ? label : safeName || label}.${format}`, bytes, format }
 }
 
 function readDiscount(draft, subtotal) {
@@ -43,10 +45,10 @@ function readDiscount(draft, subtotal) {
   return roundRatio(BigInt(subtotal) * BigInt(value), 10000)
 }
 
-function readPayments(input, paymentMethods) {
+function readPayments(input, paymentMethods, attachments) {
   const entries = input ?? []
   validate(Array.isArray(entries) && entries.length <= 10, 'Ingresá hasta diez pagos por operación.')
-  return entries.map((entry) => {
+  return entries.map((entry, index) => {
     const method = paymentMethods.find(entry?.method)
     validate(method?.active, 'Elegí un medio de pago habilitado.')
     validate(entry.expectedRate === undefined || entry.expectedRate === method.rate,
@@ -59,17 +61,54 @@ function readPayments(input, paymentMethods) {
     const payment = { method: method.ledgerMethod, methodId: method.id, methodName: method.name, rate: method.rate, base, surcharge, amount }
     if (entry.attachment == null) return { ...payment, attachment: null, attachmentName: null }
 
-    const { name, bytes } = readAttachment(entry.attachment, 'comprobante')
+    const { name, bytes } = attachments[index]
     return { ...payment, attachment: bytes, attachmentName: name }
   })
 }
 
-function createSalesService(database, sales, cash, inventory) {
+function createSalesService(database, sales, cash, inventory, decodeImage) {
+  const checkRequest = createOperationRequests(database)
   const paymentMethods = createPaymentMethods(database)
   const capitalRepository = createCapitalRepository(database)
   const combos = createCombosService(database, inventory)
   const unavailableWarning = 'Quitá los productos no disponibles del carrito antes de confirmar la venta.'
   const quantities = draft => new Map((draft.lines ?? []).map(line => [line.itemId, line.quantity]))
+
+  function validateTicketAttachments(id, files) {
+    const current = id ? sales.attachmentUsage(id) : { bytes: 0, count: 0 }
+    validate(current.bytes + files.reduce((sum, bytes) => sum + bytes.length, 0) <= maxTicketBytes &&
+      current.count + files.length <= maxTicketFiles, 'El ticket admite hasta 25 archivos y 25 MB en total.')
+  }
+
+  async function withAttachments(input, assertCurrent, action, findPrior, { documents, payments }) {
+    const prepared = resultOf(() => {
+      const key = operationKey(input?.operationKey)
+      if (findPrior(key)) return { replay: true }
+      const files = documents ? input.documents ?? [] : []
+      const entries = payments ? input.payments ?? [] : []
+      validate(Array.isArray(files) && files.length <= 5, 'Podés adjuntar hasta cinco documentos por operación.')
+      validate(Array.isArray(entries) && entries.length <= 10, 'Ingresá hasta diez pagos por operación.')
+      const raw = [...files, ...entries.map(entry => entry?.attachment).filter(file => file != null)]
+      const total = raw.reduce((bytes, file) => bytes + (file?.bytes instanceof Uint8Array ? file.bytes.length : 0), 0)
+      validate(total <= maxTicketBytes, 'El ticket admite hasta 25 MB en total.')
+      const docs = files.map(file => readAttachment(file, 'documento', decodeImage))
+      const proofs = entries.map(entry => entry?.attachment == null ? null : readAttachment(entry.attachment, 'comprobante', decodeImage))
+      const snapshot = { ...input }
+      if (docs.length) snapshot.documents = docs.map((doc, index) => ({ ...files[index], bytes: doc.bytes }))
+      if (entries.length) snapshot.payments = entries.map((entry, index) =>
+        proofs[index] ? { ...entry, attachment: { ...entry.attachment, bytes: proofs[index].bytes } } : entry && { ...entry })
+      return { snapshot, docs, proofs, pdfs: [...docs, ...proofs].filter(file => file?.format === 'pdf').map(file => file.bytes) }
+    })
+    if (!prepared.ok) return prepared
+    if (prepared.data.replay) return action(input)
+    const { pdfs, snapshot, docs, proofs } = prepared.data
+    if (pdfs.length) {
+      const error = await validatePdfs(pdfs)
+      if (error) return { ok: false, message: error }
+    }
+    assertCurrent?.()
+    return action(snapshot, docs, proofs)
+  }
 
   function compute(draft, priorQuantities) {
     const rows = draft.lines ?? []
@@ -144,12 +183,38 @@ function createSalesService(database, sales, cash, inventory) {
     }
   }
 
-  function getRegister() {
-    return transaction(database, () => ({
-      ...readCart(), catalog: [...sales.listCatalog(), ...combos.list().filter(combo => combo.active)],
-      cashOpen: Boolean(cash.getActive()),
-      cashInitialized: Boolean(capitalRepository.getState()?.initialized),
-    }), false)
+  function getRegister(input) {
+    return transaction(database, () => {
+      const sessionId = cash.getActive()?.id ?? null
+      return {
+        ...readCart(), ...(input?.compact === true ? {} : { catalog: [...sales.listCatalog(), ...combos.list().filter(combo => combo.active)] }),
+        cashOpen: sessionId !== null, sessionId, cashInitialized: Boolean(capitalRepository.getState()?.initialized),
+      }
+    }, false)
+  }
+
+  function catalogPage(input) {
+    return resultOf(() => transaction(database, () => {
+      const normalize = value => value?.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
+      const term = normalize(readText(input?.query ?? '', 'query', 'la búsqueda', 120, false))
+      const skip = input?.skip ?? 0
+      validate(Number.isSafeInteger(skip) && skip >= 0, 'La página del catálogo no es válida.')
+      if (input?.section !== 'combos') {
+        const items = sales.catalogPage(term, skip)
+        if (items.length >= 61) return { items: items.slice(0, 60), next: { section: 'products', skip: skip + 60 } }
+        const matches = matchingCombos()
+        return { items: [...items, ...matches.slice(0, 60 - items.length)], next: matches.length > 60 - items.length
+          ? { section: 'combos', skip: 60 - items.length } : null }
+      }
+      const matches = matchingCombos()
+      return { items: matches.slice(skip, skip + 60), next: matches.length > skip + 60 ? { section: 'combos', skip: skip + 60 } : null }
+
+      function matchingCombos() {
+        return combos.list().filter(combo => combo.active && (!term ||
+          [combo.name, combo.brand, combo.sku, 'combo', ...combo.components.map(component => component.name)]
+            .some(value => normalize(value)?.includes(term))))
+      }
+    }, false))
   }
 
   function saveCart(input) {
@@ -172,9 +237,11 @@ function createSalesService(database, sales, cash, inventory) {
 
   function saleDetails(sale) {
     const payments = sales.listPayments(sale.id)
-    const paid = payments.reduce((sum, payment) => sum + payment.amount, 0)
-    const credited = payments.reduce((sum, payment) => sum + payment.credited, 0)
-    return { ...sale, paid, balance: sale.total - credited, payments, lines: sales.listLines(sale.id), documents: sales.listDocuments(sale.id) }
+    const paid = safe(sum(payments, 'amount'))
+    const pending = safe(BigInt(sale.total) - sum(payments, 'credited'))
+    return { ...sale, paid, balance: sale.canceledAt ? 0 : pending,
+      balanceAtCancellation: sale.canceledAt ? pending : null,
+      payments, lines: sales.listLines(sale.id), documents: sales.listDocuments(sale.id) }
   }
 
   function getSale(input) {
@@ -206,17 +273,18 @@ function createSalesService(database, sales, cash, inventory) {
     }, false))
   }
 
-  function addDocuments(input) {
+  function addDocuments(input, documents) {
     return resultOf(() => transaction(database, () => {
       const id = readId(input?.saleId, undefined, 'La venta no es válida.')
       const sale = sales.getSale(id)
       validate(sale, 'La venta ya no está disponible.')
       const key = operationKey(input.operationKey)
       const prior = sales.documentOperation(key)
+      checkRequest('sale-documents', key, input, prior)
       validate(!prior || prior.saleId === id, 'El identificador de la operación ya se usó.')
       if (!prior) {
-        const documents = readDocuments(input.documents)
         validate(documents.length, 'Elegí al menos un documento.')
+        validateTicketAttachments(id, documents.map(doc => doc.bytes))
         documents.forEach((doc, index) => sales.addDocument(id, key, index, doc))
       }
       return sales.listDocuments(id)
@@ -243,10 +311,11 @@ function createSalesService(database, sales, cash, inventory) {
     }
   }
 
-  function checkout(input) {
+  function checkout(input, documents, attachments) {
     return resultOf(() => transaction(database, () => {
       const key = operationKey(input?.operationKey)
       const prior = sales.getSaleByKey(key)
+      checkRequest('checkout', key, input, prior)
       if (prior) return { sale: saleDetails(sales.getSale(prior.id)), ...readCart() }
       capitalRepository.requireReady()
       validate(!sales.getPaymentBatch(key), 'El identificador de la operación ya se usó.')
@@ -256,8 +325,8 @@ function createSalesService(database, sales, cash, inventory) {
       const cart = compute(draft)
       validate(cart.lines.length, 'Agregá al menos un producto al carrito.')
       validate(input.expectedTotal === cart.total, 'Cambió el total del carrito. Revisá los importes y volvé a intentar.')
-      const entries = readPayments(input.payments, paymentMethods)
-      const documents = readDocuments(input.documents)
+      const entries = readPayments(input.payments, paymentMethods, attachments)
+      validateTicketAttachments(null, [...documents.map(doc => doc.bytes), ...entries.map(entry => entry.attachment).filter(Boolean)])
       const paid = entries.reduce((sum, payment) => sum + payment.base, 0)
       const isDebt = input.type === 'debt'
       validate(isDebt ? (paid < cart.total) : (paid === cart.total),
@@ -265,6 +334,8 @@ function createSalesService(database, sales, cash, inventory) {
       const debtor = readText(input.debtor ?? '', 'debtor', isDebt ? 'el nombre del deudor' : 'el nombre del cliente', 120, isDebt)
       const session = cash.getActive()
       validate((isDebt && !entries.length) || session, 'Abrí Caja antes de registrar un ticket o un cobro.')
+      validate(!entries.length || input.sessionId === undefined || input.sessionId === session?.id,
+        'La sesión de Caja cambió. Volvé a abrir la confirmación.')
 
       const surcharge = entries.reduce((sum, payment) => sum + payment.surcharge, 0)
       const total = cart.total + surcharge
@@ -283,11 +354,12 @@ function createSalesService(database, sales, cash, inventory) {
     }))
   }
 
-  function payDebt(input) {
+  function payDebt(input, _documents, attachments) {
     return resultOf(() => transaction(database, () => {
       const key = operationKey(input?.operationKey)
       const saleId = readId(input.saleId, undefined, 'La deuda no es válida.')
       const prior = sales.getPaymentBatch(key)
+      checkRequest('debt-payment', key, input, prior)
       if (prior) {
         validate(prior.saleId === saleId && !sales.getSaleByKey(key), 'El identificador de la operación ya se usó.')
         return saleDetails(sales.getSale(saleId))
@@ -298,7 +370,9 @@ function createSalesService(database, sales, cash, inventory) {
       validate(sale?.type === 'debt' && !sale.canceledAt, 'La deuda no está disponible para cobrar.')
       const session = cash.getActive()
       validate(session, 'Abrí Caja para cobrar la deuda.')
-      const entries = readPayments(input.payments, paymentMethods)
+      validate(input.sessionId === undefined || input.sessionId === session.id, 'La sesión de Caja cambió. Volvé a abrir la confirmación.')
+      const entries = readPayments(input.payments, paymentMethods, attachments)
+      validateTicketAttachments(saleId, entries.map(entry => entry.attachment).filter(Boolean))
       const amount = entries.reduce((sum, payment) => sum + payment.base, 0)
       const balance = saleDetails(sale).balance
       validate(amount > 0 && amount <= balance, 'Ingresá un cobro mayor a cero que no supere el saldo.')
@@ -315,7 +389,10 @@ function createSalesService(database, sales, cash, inventory) {
       const reason = readText(input.reason, 'reason', 'el motivo de anulación', 250)
       const restored = new Map()
       for (const line of sales.listLines(id)) {
-        if (!line.combo) continue
+        if (!line.combo) {
+          restored.set(line.itemId, (restored.get(line.itemId) ?? 0) + line.quantity)
+          continue
+        }
         for (const component of line.combo.components) {
           const units = component.quantity * (line.quantity / 1000)
           restored.set(component.itemId, (restored.get(component.itemId) ?? 0) + units)
@@ -323,9 +400,9 @@ function createSalesService(database, sales, cash, inventory) {
       }
       for (const [itemId, units] of restored) {
         const before = inventory.findStockItem(itemId)
-        validate(before && before.stockUnits + units <= maxStock, 'La devolución de componentes supera el límite de stock admitido.')
+        validate(before && before.stockUnits + units <= maxStock, 'La devolución supera el límite de stock admitido.')
         const updated = inventory.updateStock(itemId, before.stockUnits + units, before.costCents, false)
-        inventory.recordMovement('adjustment', before, updated, `Devolución de componentes por anulación de la venta #${id}`)
+        inventory.recordMovement('adjustment', before, updated, `Reingreso de stock por anulación de la venta #${id}`)
       }
       sales.cancelSale(id, reason)
       return saleDetails(sales.getSale(id))
@@ -348,7 +425,11 @@ function createSalesService(database, sales, cash, inventory) {
     })
   }
 
-  return { getRegister, saveCart, checkout, listSales, history, getSale, payDebt, cancelSale, getAttachment, addDocuments, getDocument }
+  return { getRegister, catalogPage, saveCart, listSales, history, getSale, cancelSale, getAttachment, getDocument,
+    checkout: (input, current) => withAttachments(input, current, checkout, sales.getSaleByKey, { documents: true, payments: true }),
+    payDebt: (input, current) => withAttachments(input, current, payDebt, sales.getPaymentBatch, { payments: true }),
+    addDocuments: (input, current) => withAttachments(input, current, addDocuments, sales.documentOperation, { documents: true }),
+  }
 }
 
 module.exports = { createSalesService }

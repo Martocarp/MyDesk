@@ -75,6 +75,8 @@ test('registra deuda, recepciones parciales y envío separado con costo ponderad
   order = ok(purchases.receive(partial))
   assert.deepEqual([order.status, order.received, order.shippingDue], ['partial', 10000, 2000000])
   assert.equal(ok(purchases.receive(partial)).receipts.length, 1)
+  assert.equal(purchases.receive({ ...partial, shipping: '0' }).ok, false)
+  assert.equal(purchases.orders(null).ok, false)
   assert.equal(purchases.saveOrder({ ...initial, ...change(order, 'edit-after-receipt') }).ok, false)
   assert.equal(purchases.receive({ ...change(order, 'oversold-receipt'), shipping: '0', lines: [{ itemId: b, quantity: '2' }] }).ok, false)
   order = ok(purchases.receive({ ...change(order, 'receive-final'), shipping: '0', lines: [{ itemId: b, quantity: '1' }] }))

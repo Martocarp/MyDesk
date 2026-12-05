@@ -1,4 +1,5 @@
 const { transaction } = require('../database/database.cjs')
+const { createOperationRequests } = require('../utils/operation-requests.cjs')
 
 const productColumns = `
   id, revision, category_id AS categoryId, measure_id AS measureId, name, description, brand,
@@ -13,6 +14,31 @@ const itemColumns = `
 `
 
 function createInventoryRepository(database) {
+  const quantity = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 })
+  const searchKey = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
+  database.function('inventory_search', { deterministic: true }, searchKey)
+  database.function('inventory_presentation', { deterministic: true }, (format, reference) =>
+    !format ? '' : !reference ? format : quantity.format(reference / 1000) + ' ' +
+      (format === 'UNITARIO' ? (reference === 1000 ? 'UNIDAD' : 'UNIDADES') : format))
+  const display = "concat_ws(' · ', COALESCE(i.name, p.name), NULLIF(i.value_one, ''), NULLIF(i.value_two, ''))"
+  const filter = `FROM inventory_items i JOIN inventory_products p ON p.id = i.product_id
+    JOIN inventory_categories c ON c.id = COALESCE(i.category_id, p.category_id)
+    LEFT JOIN inventory_formats f ON f.id = i.format_id
+    WHERE p.is_combo = 0 AND i.deleted_at IS NULL AND p.deleted_at IS NULL AND c.deleted_at IS NULL
+      AND ($category IS NULL OR c.id = $category)
+      AND ($status IS NULL OR (i.active AND p.active AND c.active) = $status)
+      AND ($term = '' OR instr(inventory_search(${display}), $term) > 0
+        OR instr(inventory_search(inventory_presentation(f.name, i.format_reference)), $term) > 0
+        OR instr(inventory_search(i.sku), $term) > 0 OR instr(inventory_search(COALESCE(i.barcode,'')), $term) > 0
+        OR instr(inventory_search(COALESCE(i.brand, p.brand, '')), $term) > 0 OR instr(inventory_search(c.name), $term) > 0)`
+  const page = database.prepare(`SELECT i.id, i.product_id AS productId, i.sku, i.barcode, i.retired,
+    COALESCE(i.name, p.name) AS name, ${display} AS displayName, p.revision, p.description,
+    COALESCE(i.brand,p.brand) AS brand, c.id AS categoryId, (i.active AND p.active AND c.active) AS active,
+    i.value_one AS valueOne, i.value_two AS valueTwo, i.format_id AS formatId, i.format_reference AS formatReference,
+    COALESCE(i.measure_id,p.measure_id) AS measureId,
+    i.cost_cents AS costCents, i.price_cents AS priceCents, i.stock_units AS stockUnits, i.minimum_units AS minimumUnits
+    ${filter} ORDER BY c.name COLLATE NOCASE, displayName COLLATE NOCASE, i.id LIMIT 61 OFFSET $skip`)
+  const pageCounts = database.prepare(`SELECT c.id, COUNT(*) AS count ${filter} GROUP BY c.id`)
   const nextId = database.prepare('UPDATE inventory_ids SET last_id = last_id + 1 WHERE entity = ? RETURNING last_id')
   const categories = database.prepare('SELECT id, name, active FROM inventory_categories WHERE is_combo_category = 0 AND deleted_at IS NULL')
   const categoryById = database.prepare('SELECT id, name, active FROM inventory_categories WHERE id = ? AND is_combo_category = 0 AND deleted_at IS NULL')
@@ -96,6 +122,11 @@ function createInventoryRepository(database) {
   const setCategoryActive = database.prepare('UPDATE inventory_categories SET active = ? WHERE id = ?')
 
   return {
+    page: ({ query, skip, ...filters }) => {
+      const params = { ...filters, term: searchKey(query) }
+      const rows = page.all({ ...params, skip })
+      return { rows, counts: Object.fromEntries(pageCounts.all(params).map(row => [row.id, row.count])) }
+    },
     transaction: (action, writable) => transaction(database, action, writable),
     list: () => transaction(database, () => ({
       categories: categories.all(), formats: formats.all(), products: products.all(), items: items.all(),
@@ -125,6 +156,7 @@ function createInventoryRepository(database) {
       return item
     },
     findMovement: (key) => movementByKey.get(key),
+    checkRequest: createOperationRequests(database),
     recordMovement: (kind, previous, current, reason, acquisitionCost = null, operationKey = null) => insertMovement.run(
       current.id, kind, previous?.stockUnits ?? 0, current.stockUnits, previous?.costCents ?? 0,
       current.costCents, acquisitionCost, reason, operationKey,

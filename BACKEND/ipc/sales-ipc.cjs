@@ -1,16 +1,17 @@
 const { writeFile } = require('node:fs/promises')
 const { extname } = require('node:path')
-const { BrowserWindow, dialog, ipcMain, shell } = require('electron')
+const { BrowserWindow, dialog, ipcMain, nativeImage, shell } = require('electron')
 const { createCashRepository } = require('../repositories/cash-repository.cjs')
 const { createInventoryRepository } = require('../repositories/inventory-repository.cjs')
 const { createSalesRepository } = require('../repositories/sales-repository.cjs')
 const { createSalesService } = require('../services/sales-service.cjs')
 
-function registerSalesIpc(database, assertAccess) {
+function registerSalesIpc(database, assertAccess, accessVersion) {
   const sales = createSalesService(database, createSalesRepository(database),
-    createCashRepository(database), createInventoryRepository(database))
+    createCashRepository(database), createInventoryRepository(database), bytes => !nativeImage.createFromBuffer(bytes).isEmpty())
   const handlers = {
     'sales:get-register': sales.getRegister,
+    'sales:catalog-page': sales.catalogPage,
     'sales:save-cart': sales.saveCart,
     'sales:checkout': sales.checkout,
     'sales:list': sales.listSales,
@@ -24,7 +25,11 @@ function registerSalesIpc(database, assertAccess) {
   for (const [channel, action] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, input) => {
       assertAccess(event)
-      return action(input)
+      const version = accessVersion()
+      return action(input, () => {
+        assertAccess(event)
+        if (version !== accessVersion()) throw new Error('La sesión cambió. Volvé a iniciar la operación.')
+      })
     })
   }
   async function saveFile(event, id, lookup, openPdf = false) {

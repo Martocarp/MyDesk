@@ -11,9 +11,9 @@ function paymentChartRows(rows) {
   const amounts = new Map()
   for (const row of rows) {
     const name = row.methodName ?? methodNames[row.method]
-    amounts.set(name, (amounts.get(name) ?? 0) + row.amount)
+    amounts.set(name, (amounts.get(name) ?? 0n) + BigInt(row.amount))
   }
-  return [...amounts].map(([name, amount]) => ({ name, amount }))
+  return [...amounts].map(([name, amount]) => ({ name, amount: amount.toString() }))
 }
 const displayDay = (day) => day.split('-').reverse().join('/')
 const shortDay = (day) => day.slice(5).split('-').reverse().join('/')
@@ -23,7 +23,8 @@ function Chart({ title, rows, field, time = false }) {
   const trend = time && rows.length > 1
   const format = field === 'quantity' ? quantity : money
   const axis = field === 'quantity' ? quantity : (cents) => compactMoney.format(cents / 100)
-  const data = rows.map(row => time ? { ...row, name: shortDay(row.day) } : row)
+  const data = rows.map(row => ({ ...row, ...(time ? { name: shortDay(row.day) } : {}), plotValue: Number(row[field]) }))
+  const tooltip = (value, _name, item) => [format(item?.payload?.[field] ?? value), title]
   return (
     <section className="commercial-panel report-chart">
       <h2>{title}</h2>
@@ -35,8 +36,8 @@ function Chart({ title, rows, field, time = false }) {
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--line)" />
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} minTickGap={18} />
                 <YAxis tickFormatter={axis} width={60} tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(value) => [format(value), title]} />
-                <Line dataKey={field} type="linear" stroke="var(--accent)" strokeWidth={2}
+                <Tooltip formatter={tooltip} />
+                <Line dataKey="plotValue" type="linear" stroke="var(--accent)" strokeWidth={2}
                   dot={data.length <= 15} isAnimationActive={false} />
               </LineChart>
             ) : (
@@ -45,8 +46,8 @@ function Chart({ title, rows, field, time = false }) {
                 <XAxis type="number" tickFormatter={axis} tick={{ fontSize: 11 }} />
                 <YAxis type="category" dataKey="name" width={96} tick={{ fontSize: 11 }}
                   tickFormatter={(name) => name.length > 15 ? name.slice(0, 14) + '…' : name} />
-                <Tooltip formatter={(value) => [format(value), title]} />
-                <Bar dataKey={field} fill="var(--accent)" radius={3} maxBarSize={23} isAnimationActive={false} />
+                <Tooltip formatter={tooltip} />
+                <Bar dataKey="plotValue" fill="var(--accent)" radius={3} maxBarSize={23} isAnimationActive={false} />
               </BarChart>
             )}
           </ResponsiveContainer>
@@ -64,10 +65,10 @@ function Chart({ title, rows, field, time = false }) {
   )
 }
 
-function AlertList({ title, rows, detail }) {
+function AlertList({ title, rows, count = rows.length, detail }) {
   return (
     <section className="commercial-panel report-alert">
-      <h2>{title} <small>{rows.length}</small></h2>
+      <h2>{title} <small>{count}</small></h2>
       {rows.length === 0 ? <p className="commercial-muted">Sin alertas.</p> : (
         <ul className="commercial-list">
           {rows.slice(0, 12).map(row => (
@@ -77,7 +78,7 @@ function AlertList({ title, rows, detail }) {
           ))}
         </ul>
       )}
-      {rows.length > 12 && <p className="commercial-muted">Se muestran las primeras 12 alertas.</p>}
+      {count > 12 && <p className="commercial-muted">Se muestran las primeras 12 alertas.</p>}
     </section>
   )
 }
@@ -92,7 +93,7 @@ export default function Dashboard({ period, onPeriodChange }) {
 
   useEffect(() => {
     let current = true
-    window.mydesk.getDashboard(period).then(result => {
+    window.mydesk.getDashboard({ ...period, compact: true }).then(result => {
       if (!current) return
       if (result.ok) setData(result.data)
       else setError(result.message)
@@ -164,13 +165,14 @@ export default function Dashboard({ period, onPeriodChange }) {
           </div>
           <h2>Alertas</h2>
           <div className="report-grid">
-            <AlertList title="Stock igual o inferior al mínimo" rows={data.alerts.low}
+            <AlertList title="Stock igual o inferior al mínimo" rows={data.alerts.low} count={data.alerts.counts?.low}
               detail={row => `SKU ${row.sku} · ${quantity(row.stock)} disponibles · Mín. ${quantity(row.minimum)}`} />
-            <AlertList title="Costos sin actualizar" rows={data.alerts.stale}
+            <AlertList title="Costos sin actualizar" rows={data.alerts.stale} count={data.alerts.counts?.stale}
               detail={row => row.costUpdatedAt ? `SKU ${row.sku} · ${timestamp(row.costUpdatedAt)}` : `SKU ${row.sku} · Sin fecha registrada`} />
             <AlertList title="Productos sin ventas en el período" rows={data.alerts.lowRotation}
               detail={() => 'Producto activo'} />
-            <AlertList title="Deudas pendientes" rows={data.alerts.debts} detail={row => `Venta #${row.id} · ${money(row.balance)}`} />
+            <AlertList title="Deudas pendientes" rows={data.alerts.debts} count={data.alerts.counts?.debts}
+              detail={row => `Venta #${row.id} · ${money(row.balance)}`} />
           </div>
         </>
       )}

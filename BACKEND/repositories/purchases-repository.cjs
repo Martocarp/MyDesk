@@ -1,3 +1,4 @@
+const { exact, safeRow } = require('../utils/exact-integers.cjs')
 const supplierFields = `id, name, phone, email, tax_id AS taxId, note, active, deleted_at AS deletedAt, revision`
 const orderFields = `o.id, o.supplier_id AS supplierId, o.supplier_snapshot AS supplier, o.note, o.status, o.revision,
   o.total_cents AS total, o.created_at AS createdAt,
@@ -59,10 +60,10 @@ function createPurchasesRepository(database) {
 
   return {
     business: () => business.get(),
-    supplier: id => supplier.get(id), suppliers: () => suppliers.all(),
+    supplier: id => supplier.get(id), suppliers: () => exact(suppliers).all().map(safeRow),
     saveSupplier: fields => fields.id ? editSupplier.get(fields) : addSupplier.get(fields),
     setSupplierActive: (id, active) => setSupplierActive.run(active, id), deleteSupplier: id => deleteSupplier.run(id),
-    order: id => order.get(id), orders: filters => orders.all(filters),
+    order: id => safeRow(exact(order).get(id)), orders: filters => exact(orders).all(filters).map(safeRow),
     addOrder: (supplier, note, total) => addOrder.get(supplier.id, JSON.stringify(supplier), note, total).id,
     updateOrder: (id, note, total, status) => updateOrder.run(note, total, status, id),
     lines: id => lines.all(id), replaceLines: (id, rows) => {
@@ -70,7 +71,7 @@ function createPurchasesRepository(database) {
       for (const row of rows) addLine.run(id, row.itemId, row.name, row.brand, row.sku, row.fractional, row.quantity, row.unitCost)
     },
     receive: (id, itemId, quantity) => receive.run(quantity, id, itemId), cancelRemaining: id => cancelRemaining.run(id),
-    receipts: id => receipts.all(id).map(row => ({ ...row, lines: JSON.parse(row.lines) })),
+    receipts: id => exact(receipts).all(id).map(safeRow).map(row => ({ ...row, lines: JSON.parse(row.lines) })),
     addReceipt: (id, shipping, items) => addReceipt.get(id, shipping, JSON.stringify(items)).id,
     addPayment: (orderId, receiptId, movementId) => addPayment.run(orderId, receiptId, movementId), payments: id => payments.all(id),
     event: key => event.get(key), events: id => events.all(id).map(row => ({ ...row, snapshot: JSON.parse(row.snapshot) })),

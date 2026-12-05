@@ -12,6 +12,7 @@ const { registerDashboardIpc } = require('./ipc/dashboard-ipc.cjs')
 const { registerBackupsIpc } = require('./ipc/backups-ipc.cjs')
 const { registerPurchasesIpc } = require('./ipc/purchases-ipc.cjs')
 const { applyRestore } = require('./services/backups.cjs')
+const { ValidationError } = require('./validators/validation.cjs')
 
 const appUrl = 'mydesk://app/'
 const frontendDist = path.join(__dirname, '..', 'FRONTEND', 'MyDesk', 'dist')
@@ -156,18 +157,19 @@ app.whenReady().then(async () => {
     applyRestore(filename)
   } catch (error) {
     console.error('No se pudo restaurar el respaldo de MyDesk.', error)
-    dialog.showErrorBox('MyDesk', 'No se pudo aplicar el respaldo. MyDesk abrirá con los datos anteriores.')
+    const reason = error instanceof ValidationError ? error.message + ' ' : ''
+    dialog.showErrorBox('MyDesk', reason + 'No se pudo aplicar el respaldo. MyDesk abrirá con los datos anteriores.')
   }
   const database = openDatabase(filename)
   app.once('will-quit', () => database.close())
-  const { assertAuthenticated, revokeAccess } = registerAccessIpc(database, assertTrustedSender)
+  const { assertAuthenticated, revokeAccess, accessVersion } = registerAccessIpc(database, assertTrustedSender)
   function assertAccess(event) {
     assertTrustedSender(event)
     assertAuthenticated()
   }
   registerInventoryIpc(database, assertAccess)
   registerCashIpc(database, assertAccess)
-  registerSalesIpc(database, assertAccess)
+  registerSalesIpc(database, assertAccess, accessVersion)
   registerPurchasesIpc(database, assertAccess)
   const paymentMethods = createPaymentMethods(database)
   for (const [action, handler] of Object.entries({ list: paymentMethods.list, save: paymentMethods.save, status: paymentMethods.setStatus })) {
@@ -176,7 +178,7 @@ app.whenReady().then(async () => {
       return handler(input)
     })
   }
-  registerDashboardIpc(database, assertAccess)
+  registerDashboardIpc(filename, assertAccess)
   registerBackupsIpc(database, assertAccess, profile, path.join(__dirname, '..'))
 
   ipcMain.handle('app:get-info', (event) => {

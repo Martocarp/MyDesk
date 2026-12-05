@@ -9,7 +9,7 @@ function paymentRow(amount, method) {
   return { id: crypto.randomUUID(), amount, method, file: null }
 }
 
-export default function SalePayments({ checkout, debt, cashOpen, preferredPayment = 'cash', onSubmit, onClose, inline = false }) {
+export default function SalePayments({ checkout, debt, cashOpen, sessionId, preferredPayment = 'cash', onSubmit, onClose, inline = false }) {
   const { rows, loadError, reload } = usePaymentMethods()
   const operationKey = useRef(null)
   const [type, setType] = useState(debt || !cashOpen ? 'debt' : 'ticket')
@@ -64,7 +64,7 @@ export default function SalePayments({ checkout, debt, cashOpen, preferredPaymen
         attachment: file ? await readSaleFile(file) : null,
       })))
       operationKey.current ??= crypto.randomUUID()
-      const input = { operationKey: operationKey.current, payments: entries }
+      const input = { operationKey: operationKey.current, payments: entries, sessionId }
       const documents = debt ? [] : await readSaleFiles(files)
       const result = debt
         ? await window.mydesk.payDebt({ ...input, saleId: debt.id })

@@ -144,6 +144,7 @@ const migrations = [
       OR EXISTS (SELECT 1 FROM sales)`,
   combosMigration,
   purchasesMigration,
+  require('../migrations/audit-integrity-migration.cjs'),
 ]
 
 function transaction(database, action, writable = true) {

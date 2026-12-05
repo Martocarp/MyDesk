@@ -15,6 +15,9 @@
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
-    "electron": "^45.5.0"
+    "electron": "45.6.1"
+  },
+  "dependencies": {
+    "@soulehshaikh99/qpdf-wasm": "0.4.1"
   }
 }

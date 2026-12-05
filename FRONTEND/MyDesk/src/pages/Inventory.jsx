@@ -10,7 +10,6 @@ const collator = new Intl.Collator('es-AR', { numeric: true, sensitivity: 'base'
 const amount = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' })
 const quantity = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 })
 const byName = (a, b) => collator.compare(a.name, b.name)
-const normalize = (value) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
 
 function StatusAction({ item, type, onStatus }) {
   const action = item.active ? 'Desactivar' : 'Reactivar'
@@ -62,7 +61,7 @@ function ProductTable({ products, onEdit, onDelete, onStatus, onMovement }) {
     </table>
   )
 }
-function CategoryGroup({ category, products, open, filtered, onToggle, onEditCategory, onDeleteCategory, onCategoryStatus, onEditProduct, onDeleteProduct, onProductStatus, onNewProduct, onMovement }) {
+function CategoryGroup({ category, products, count, open, filtered, onToggle, onEditCategory, onDeleteCategory, onCategoryStatus, onEditProduct, onDeleteProduct, onProductStatus, onNewProduct, onMovement }) {
   const groupId = 'inventory-category-' + category.id
 
   return (
@@ -72,7 +71,7 @@ function CategoryGroup({ category, products, open, filtered, onToggle, onEditCat
           <button type="button" className="inventory-toggle" aria-expanded={open} aria-controls={groupId} onClick={onToggle}>
             <span className="inventory-chevron" aria-hidden="true" />
             <span>{category.name}{!category.active && ' (inactiva)'}</span>
-            <small>{products.length} {products.length === 1 ? 'producto' : 'productos'}</small>
+            <small>{count} {count === 1 ? 'producto' : 'productos'}</small>
           </button>
         </h2>
         {Boolean(category.active) && <button type="button" className="inventory-quiet"
@@ -101,6 +100,7 @@ export default function Inventory({ onNewProduct }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('all')
   const [categoryFilter, setCategoryFilter] = useState('')
+  const [skip, setSkip] = useState(0)
   const [collapsed, setCollapsed] = useState(new Set())
   const [editor, setEditor] = useState(null)
   const [deletion, setDeletion] = useState(null)
@@ -108,46 +108,31 @@ export default function Inventory({ onNewProduct }) {
 
   useEffect(() => {
     let current = true
-    window.mydesk.listInventory().then((data) => {
-      if (current) setCatalog(data)
+    window.mydesk.listInventoryPage({ query, status, category: categoryFilter ? Number(categoryFilter) : null, skip }).then((result) => {
+      if (!result.ok) throw new Error(result.message)
+      if (!current) return
+      if (skip && !result.item.products.length) { setSkip(0); return }
+      setCatalog(result.item)
+      if (categoryFilter && !result.item.categories.some(category => category.id === Number(categoryFilter))) setCategoryFilter('')
     }).catch(() => {
       if (current) setLoadError(true)
     })
     return () => { current = false }
-  }, [attempt])
+  }, [attempt, categoryFilter, query, skip, status])
 
-  const { categories, searchEntries } = useMemo(() => {
+  const { categories, groups } = useMemo(() => {
     const categories = [...(catalog?.categories ?? [])].sort(byName)
-    const categoryById = new Map(categories.map(category => [category.id, category]))
     const formats = new Map((catalog?.formats ?? []).map(format => [format.id, format.name]))
-    const products = (catalog?.products ?? []).flatMap(product => product.items.map(item => {
-      const name = item.name ?? product.name
-      const displayName = [name, item.valueOne, item.valueTwo].filter(Boolean).join(' · ')
-      const categoryId = item.categoryId ?? product.categoryId
-      const presentation = presentationText(formats.get(item.formatId), item.formatReference)
-      return {
-        ...item, categoryId, name, displayName, presentation, revision: product.revision,
-        brand: item.brand ?? product.brand, description: product.description,
-        active: Boolean(product.active && item.active && categoryById.get(categoryId)?.active),
-        search: [displayName, presentation, item.sku, item.barcode, item.brand ?? product.brand, categoryById.get(categoryId)?.name]
-          .filter(Boolean).map(normalize),
-      }
-    }))
-    return { categories, searchEntries: products.sort((left, right) => collator.compare(left.displayName, right.displayName)) }
-  }, [catalog])
-
-  const term = normalize(query.trim())
-  const groups = useMemo(() => {
     const groups = new Map(categories.map(category => [category.id, []]))
-    for (const product of searchEntries) {
-      if (status !== 'all' && product.active !== (status === 'active')) continue
-      if (!term || product.search.some(value => value.includes(term))) groups.get(product.categoryId).push(product)
+    for (const item of catalog?.products ?? []) {
+      const presentation = presentationText(formats.get(item.formatId), item.formatReference)
+      groups.get(item.categoryId).push({ ...item, presentation })
     }
-    return groups
-  }, [categories, searchEntries, term, status])
-  const filtered = Boolean(term || status !== 'all')
+    return { categories, groups }
+  }, [catalog])
+  const filtered = Boolean(query.trim() || status !== 'all')
   const visible = categories.filter(category => (!categoryFilter || category.id === Number(categoryFilter)) &&
-    (!filtered || groups.get(category.id).length))
+    (groups.get(category.id).length || (!filtered && !skip && !catalog?.counts[category.id])))
 
   function openEditor(type, item) {
     setNotice('')
@@ -168,15 +153,8 @@ export default function Inventory({ onNewProduct }) {
     setDeletion(current => current === pending ? { ...pending, summary: result.item, error: result.message } : current)
   }
 
-  async function refresh() {
-    try {
-      const next = await window.mydesk.listInventory()
-      setCatalog(next)
-      setCategoryFilter(previous => next.categories.some(category => category.id === Number(previous)) ? previous : '')
-    } catch {
-      setCatalog(null)
-      setLoadError(true)
-    }
+  function refresh() {
+    setAttempt(previous => previous + 1)
   }
 
   async function confirmDeletion() {
@@ -190,7 +168,7 @@ export default function Inventory({ onNewProduct }) {
     if (!result.ok) return result
     setDeletion(null)
     setNotice(type === 'category' ? 'Categoría eliminada definitivamente.' : 'Producto eliminado definitivamente.')
-    await refresh()
+    refresh()
     return result
   }
 
@@ -203,7 +181,7 @@ export default function Inventory({ onNewProduct }) {
         setNotice(result.message)
         return
       }
-      await refresh()
+      refresh()
       if (type === 'category') setNotice(active ? 'Categoría reactivada.' : 'Categoría desactivada. Sus productos quedan fuera del catálogo de ventas.')
       else setNotice(active ? 'Producto reactivado.' : 'Producto desactivado.')
     } catch {
@@ -211,7 +189,7 @@ export default function Inventory({ onNewProduct }) {
     }
   }
 
-  async function saved() {
+  function saved() {
     const messages = {
       category: editor.item ? 'Categoría actualizada.' : 'Categoría creada.',
       product: 'Producto actualizado.',
@@ -219,7 +197,7 @@ export default function Inventory({ onNewProduct }) {
     }
     setNotice(messages[editor.type])
     setEditor(null)
-    await refresh()
+    refresh()
   }
 
   function toggleCategory(id) {
@@ -233,6 +211,7 @@ export default function Inventory({ onNewProduct }) {
 
   function changeQuery(value) {
     setQuery(value)
+    setSkip(0)
     setCollapsed(new Set())
   }
 
@@ -274,18 +253,18 @@ export default function Inventory({ onNewProduct }) {
         <div className="inventory-search">
           <label className="inventory-field">
             Buscar en el inventario
-            <input type="search" value={query} placeholder="Nombre, código o presentación" onChange={(event) => changeQuery(event.target.value)} />
+            <input type="search" maxLength={120} value={query} placeholder="Nombre, código o presentación" onChange={(event) => changeQuery(event.target.value)} />
           </label>
           <label className="inventory-field inventory-filter">
             Categoría
-            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+            <select value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setSkip(0) }}>
               <option value="">Todas</option>
               {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
             </select>
           </label>
           <label className="inventory-field inventory-filter">
             Estado
-            <select value={status} onChange={(event) => setStatus(event.target.value)}>
+            <select value={status} onChange={(event) => { setStatus(event.target.value); setSkip(0) }}>
               <option value="all">Todos</option>
               <option value="active">Activos</option>
               <option value="inactive">Inactivos</option>
@@ -301,7 +280,7 @@ export default function Inventory({ onNewProduct }) {
       )}
       <div className="inventory-groups">
         {visible.map(category => (
-          <CategoryGroup key={category.id} category={category} products={groups.get(category.id)} filtered={filtered}
+          <CategoryGroup key={category.id} category={category} products={groups.get(category.id)} count={catalog.counts[category.id] ?? 0} filtered={filtered}
             open={!collapsed.has(category.id)} onToggle={() => toggleCategory(category.id)}
             onEditCategory={() => openEditor('category', category)}
             onDeleteCategory={() => requestDeletion('category', category)}
@@ -312,6 +291,10 @@ export default function Inventory({ onNewProduct }) {
             onNewProduct={() => onNewProduct(category.id)} onMovement={openEditor} />
         ))}
       </div>
+      {(skip > 0 || catalog?.hasMore) && <div className="inventory-actions">
+        {skip > 0 && <button type="button" className="inventory-secondary" onClick={() => setSkip(value => Math.max(0, value - 60))}>Página anterior</button>}
+        {catalog?.hasMore && <button type="button" className="inventory-secondary" onClick={() => setSkip(value => value + 60)}>Siguiente página</button>}
+      </div>}
       {editor && (editor.type === 'history' || editor.type === 'restock'
         ? <InventoryMovement editor={editor} onClose={() => setEditor(null)} onSave={saved} />
         : <InventoryEditor editor={editor} options={catalog} onClose={() => setEditor(null)} onSave={saved} />)}

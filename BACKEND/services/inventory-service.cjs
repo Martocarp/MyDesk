@@ -74,6 +74,19 @@ function createInventoryService(repository) {
     return { categories, formats, products: products.map((product) => productView(product, groups.get(product.id))) }
   }
 
+  function page(input) {
+    return save(() => repository.transaction(() => {
+      const query = readText(input?.query ?? '', 'query', 'la búsqueda', 120, false)
+      const category = input?.category == null ? null : readId(input.category, 'category', 'La categoría no es válida.')
+      const status = input?.status ?? 'all'
+      const skip = input?.skip ?? 0
+      validate(['all', 'active', 'inactive'].includes(status) && Number.isSafeInteger(skip) && skip >= 0,
+        'Los filtros del inventario no son válidos.')
+      const { rows, counts } = repository.page({ query, category, status: status === 'all' ? null : Number(status === 'active'), skip })
+      return { ...repository.options(), products: rows.slice(0, 60).map(itemView), counts, hasMore: rows.length > 60 }
+    }, false))
+  }
+
   function addCategory(value, field) {
     const name = readText(value, field, 'el nombre de la categoría', 100)
     return repository.addCategory(name, key(name))
@@ -132,6 +145,12 @@ function createInventoryService(repository) {
       validate(input && typeof input === 'object', 'El producto no es válido.')
       validate(!input.variable && !input.attributeOne && !input.attributeTwo && input.items === undefined,
       'Registrá cada presentación como un producto independiente.')
+      if (input.id !== undefined && input.operationKey !== undefined &&
+          repository.checkRequest('inventory-edit', operationKey(input.operationKey), input, false)) {
+        const original = repository.findProduct(input.id)
+        validate(original, 'El ajuste ya se registró. Consultá el historial del producto.')
+        return productView(original, repository.findItems(original.id))
+      }
       const previous = input.id === undefined ? null : findProductForWrite(input)
       const requestedItemId = input.itemId
       const old = requestedItemId === undefined ? previous && repository.findItems(previous.id)[0]
@@ -191,6 +210,7 @@ function createInventoryService(repository) {
       validate(item, 'El producto ya no está disponible.')
       const product = repository.findProduct(item.productId)
       const existing = repository.findMovement(reference)
+      repository.checkRequest('restock', reference, input, existing)
       if (existing) {
         validate(existing.itemId === itemId, 'El identificador de la operación ya se usó.')
         return productView(product, repository.findItems(product.id))
@@ -290,7 +310,7 @@ function createInventoryService(repository) {
   }
 
   return {
-    list, options: repository.options, saveCategory, saveProduct, restock, history, setActive, previewDeletion,
+    list, page, options: repository.options, saveCategory, saveProduct, restock, history, setActive, previewDeletion,
     deleteProduct: input => confirmDeletion('product', input),
     deleteCategory: input => confirmDeletion('category', input),
   }

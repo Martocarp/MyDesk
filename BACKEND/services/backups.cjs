@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 const { openDatabase, schemaVersion } = require('../database/database.cjs')
 const { validate } = require('../validators/validation.cjs')
+const { reconcileSnapshot } = require('./backup-reconciliation.cjs')
 
 const pendingName = 'mydesk-restauracion.sqlite'
 const configurationName = 'backup-settings.json'
@@ -70,6 +71,7 @@ function validateSnapshot(filename) {
     validate(actual.prepare('PRAGMA quick_check').all().every(row => row.quick_check === 'ok') &&
       !actual.prepare('PRAGMA foreign_key_check').get(), 'El respaldo tiene datos inconsistentes.')
     validate(actual.prepare('SELECT 1 FROM business WHERE id = 1').get(), 'El respaldo no contiene un comercio configurado.')
+    reconcileSnapshot(actual, version)
   } finally {
     actual?.close()
     expected?.close()

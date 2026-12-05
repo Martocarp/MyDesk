@@ -2,6 +2,8 @@ const { transaction } = require('../database/database.cjs')
 const { validate, readDecimal, readId, readText } = require('../validators/validation.cjs')
 const { resultOf } = require('../utils/commercial-errors.cjs')
 const { operationKey } = require('../utils/commercial-values.cjs')
+const { createOperationRequests } = require('../utils/operation-requests.cjs')
+const { safe } = require('../utils/exact-integers.cjs')
 const { createPaymentMethods } = require('./payment-methods.cjs')
 const { createCapitalRepository, readCapital } = require('./business-capital.cjs')
 const { localPeriod, utcSql } = require('../utils/local-period.cjs')
@@ -15,20 +17,23 @@ function sessionSummary(cash, session) {
   const physical = totals.find(row => row.method === 'cash')
   const income = physical?.income ?? 0
   const expense = physical?.expense ?? 0
-  const expected = session.expected ?? (session.opening + income - expense)
+  const expected = session.expected ?? safe(BigInt(session.opening) + BigInt(income) - BigInt(expense))
   return { ...session, income, expense, totals, expected, difference: session.counted === null ? null : session.counted - expected }
 }
 
-function availableFunds(cash, capital, active, latest) {
-  const { virtual: virtualNet, physicalNet, unverifiedCardIncome } = cash.availableVirtual()
-  const physical = capital ? capital.physical + physicalNet + cash.auditNet() : (active?.expected ?? latest?.counted ?? 0)
-  const virtual = virtualNet + (capital?.virtual ?? 0)
-  return { physical, virtual, total: physical + virtual, unverifiedCardIncome }
+function availableFunds(cash, capital) {
+  const base = capital ?? cash.baseline()
+  const fromSession = base?.fromSession ?? 0
+  const { virtual: virtualNet, physicalNet, unverifiedCardIncome } = cash.availableVirtual(fromSession)
+  const physical = BigInt(base?.physical ?? 0) + physicalNet + cash.auditNet(fromSession)
+  const virtual = virtualNet + BigInt(capital?.virtual ?? 0)
+  return { physical: safe(physical), virtual: safe(virtual), total: safe(physical + virtual),
+    unverifiedCardIncome: safe(unverifiedCardIncome) }
 }
 
 function requireAvailableFunds(cash, capital, session, spend) {
   const active = sessionSummary(cash, session)
-  const funds = availableFunds(cash, capital, active)
+  const funds = availableFunds(cash, capital)
   if (spend.cash) validate(spend.cash <= funds.physical && spend.cash <= active.expected, 'El efectivo disponible en Caja es insuficiente.')
   if (spend.transfer) validate(spend.transfer <= funds.virtual, 'El saldo virtual disponible es insuficiente.')
 }
@@ -43,6 +48,7 @@ function localDay() {
 function createCashService(database, cash) {
   const paymentMethods = createPaymentMethods(database)
   const capitalRepository = createCapitalRepository(database)
+  const checkRequest = createOperationRequests(database)
   function movementPage(day, before) {
     const rows = cash.dayMovements(day.start, day.end, before)
     return { rows: rows.slice(0, 60), hasMore: rows.length > 60 }
@@ -64,12 +70,13 @@ function createCashService(database, cash) {
         sessions,
         capital: capital ?? null,
         initialized: Boolean(capitalRepository.getState()?.initialized),
-        available: availableFunds(cash, capital, active, latest),
+        available: availableFunds(cash, capital),
         day: {
           date: day.date, start: day.start,
           session: current && { id: current.id, opening: current.opening, openedAt: current.openedAt,
             closedAt: current.closedAt, ...flows,
-            expected: current.opening + flows.sales + flows.debtPayments + flows.otherIncome - flows.expenses },
+            expected: safe(BigInt(current.opening) + BigInt(flows.sales) + BigInt(flows.debtPayments) +
+              BigInt(flows.otherIncome) - BigInt(flows.expenses)) },
           ...movementPage(day, Number.MAX_SAFE_INTEGER),
         },
       }
@@ -114,6 +121,7 @@ function createCashService(database, cash) {
     return resultOf(() => transaction(database, () => {
       const key = `transfer:${operationKey(input?.operationKey)}`
       const existing = cash.findMovement(`${key}:cash`)
+      checkRequest('transfer', key, input, existing)
       if (existing) return existing.id
       capitalRepository.requireReady()
       const session = cash.getActive()
@@ -144,6 +152,8 @@ function createCashService(database, cash) {
       capitalRepository.requireReady()
       validate(!cash.getActive(), 'Ya hay una Caja abierta.')
       const amount = readDecimal(input?.opening, 'opening', 'el efectivo inicial', 2)
+      validate(amount <= Math.max(0, availableFunds(cash, capitalRepository.get()).physical),
+        'El efectivo inicial supera el saldo disponible del negocio.', 'opening')
       return sessionSummary(cash, cash.open(amount))
     }))
   }
@@ -153,6 +163,7 @@ function createCashService(database, cash) {
       capitalRepository.requireReady()
       const sourceKey = 'manual:' + operationKey(input?.operationKey)
       const prior = cash.findMovement(sourceKey)
+      checkRequest('cash-movement', sourceKey, input, prior)
       if (prior) {
         validate(prior.sessionId === input.sessionId, 'El identificador de la operación ya se usó.')
         return prior.id
@@ -166,6 +177,10 @@ function createCashService(database, cash) {
       validate(!['contribution', 'withdrawal'].includes(input.concept) || method.ledgerMethod === 'cash', 'Para aportes o retiros usá efectivo.')
       const amount = readDecimal(input.amount, 'amount', 'el importe', 2)
       validate(amount > 0, 'El importe debe ser mayor a cero.')
+      if (direction === -1) {
+        validate(['cash', 'transfer'].includes(method.ledgerMethod), 'Elegí un medio con saldo disponible.')
+        requireAvailableFunds(cash, capitalRepository.get(), session, { [method.ledgerMethod]: amount })
+      }
       const note = readText(input.note ?? '', 'note', 'el motivo', 250)
       return cash.recordMovement({ sessionId: session.id, method: method.ledgerMethod, methodId: method.id, methodName: method.name,
         direction, concept: input.concept, amount, note, sourceKey })
@@ -180,6 +195,10 @@ function createCashService(database, cash) {
       const { expected } = sessionSummary(cash, session)
       validate(expected === input.expected, 'Los movimientos de efectivo cambiaron. Revisá el arqueo de nuevo.')
       const counted = readDecimal(input.counted, 'counted', 'el efectivo contado', 2)
+      const difference = counted - expected
+      const physical = availableFunds(cash, capitalRepository.get()).physical
+      validate(difference >= 0 || physical + difference >= 0,
+        'La diferencia supera el efectivo del negocio. Revisá la apertura y los movimientos antes de cerrar.', 'counted')
       const note = readText(input.note ?? '', 'note', 'la observación de la diferencia', 250, counted !== expected)
       return sessionSummary(cash, cash.close(session.id, expected, counted, note))
     }))

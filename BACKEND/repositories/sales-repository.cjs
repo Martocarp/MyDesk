@@ -1,3 +1,5 @@
+const { exact, compact } = require('../utils/exact-integers.cjs')
+
 const saleColumns = `
   id, type, debtor, note, subtotal_cents AS subtotal, discount_cents AS discount,
   surcharge_cents AS surcharge, total_cents AS total, canceled_at AS canceledAt,
@@ -25,6 +27,13 @@ function createSalesRepository(database) {
   const itemById = database.prepare(`SELECT ${catalogColumns} ${catalogJoins} WHERE i.id = ? AND ${catalogAvailable}`)
   const catalog = database.prepare(`SELECT ${catalogColumns} ${catalogJoins}
     WHERE i.active = 1 AND p.active = 1 AND c.active = 1 AND ${catalogAvailable} ORDER BY p.name COLLATE NOCASE, i.id`)
+  const catalogPage = database.prepare(`SELECT ${catalogColumns} ${catalogJoins}
+    WHERE i.active = 1 AND p.active = 1 AND c.active = 1 AND ${catalogAvailable}
+      AND ($term = '' OR instr(mydesk_search(COALESCE(i.name, p.name)), $term) > 0
+        OR instr(mydesk_search(COALESCE(i.brand, p.brand, '')), $term) > 0
+        OR instr(mydesk_search(i.sku), $term) > 0 OR instr(mydesk_search(COALESCE(i.barcode, '')), $term) > 0
+        OR instr(mydesk_search(i.value_one), $term) > 0 OR instr(mydesk_search(i.value_two), $term) > 0)
+    ORDER BY p.name COLLATE NOCASE, i.id LIMIT 61 OFFSET $skip`)
   const saleById = database.prepare(`SELECT ${saleColumns} FROM sales WHERE id = ?`)
   const saleByKey = database.prepare('SELECT id FROM sales WHERE operation_key = ?')
   const salesPage = database.prepare(`SELECT ${saleColumns} FROM sales WHERE id < ? ORDER BY id DESC LIMIT 40`)
@@ -50,25 +59,44 @@ function createSalesRepository(database) {
       FROM candidates
     )`
   const historyRows = database.prepare(historyFilter + `
-    SELECT ${saleColumns}, status, balance,
+    SELECT ${saleColumns}, status, CASE WHEN canceled_at IS NULL THEN balance ELSE 0 END AS balance,
       COALESCE((SELECT SUM(p.amount_cents) FROM sale_payments p WHERE p.sale_id = filtered.id), 0) AS paid,
       (SELECT json_group_array(DISTINCT COALESCE(p.payment_method_name, p.method)) FROM sale_payments p WHERE p.sale_id = filtered.id) AS methods,
       (SELECT COUNT(*) FROM sale_documents WHERE sale_id = filtered.id) +
         (SELECT COUNT(*) FROM sale_payments WHERE sale_id = filtered.id AND attachment_name IS NOT NULL) AS documents
     FROM filtered WHERE ($status IS NULL OR status = $status) AND id < $before ORDER BY id DESC LIMIT 41
   `)
-  const historyTotals = database.prepare(historyFilter + `
+  const historyTotals = exact(database.prepare(`
+    WITH eligible AS (
+      SELECT s.id, s.total_cents, s.canceled_at
+      FROM sales s WHERE s.created_at >= $start AND s.created_at < $end AND ($ticket IS NULL OR s.id = $ticket)
+        AND ($customer = '' OR instr(mydesk_search(s.debtor), mydesk_search($customer)) > 0)
+        AND ($method IS NULL OR EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id
+          AND COALESCE(p.payment_method_id, p.method) = $method))
+    ), balances AS (
+      SELECT s.*, COALESCE(SUM(p.amount_cents),0) AS paid, COALESCE(SUM(${creditedPayment}),0) AS credited
+      FROM eligible s LEFT JOIN sale_payments p ON p.sale_id = s.id
+      LEFT JOIN sale_payment_batches b ON b.id = p.batch_id GROUP BY s.id
+    )
     SELECT COUNT(*) AS count,
       COALESCE(SUM(CASE WHEN canceled_at IS NULL THEN total_cents END), 0) AS registered,
-      COALESCE(SUM(CASE WHEN canceled_at IS NULL THEN balance END), 0) AS outstanding,
-      COALESCE(SUM((SELECT SUM(p.amount_cents) FROM sale_payments p WHERE p.sale_id = filtered.id)), 0) AS paid
-    FROM filtered WHERE $status IS NULL OR status = $status
-  `)
+      COALESCE(SUM(CASE WHEN canceled_at IS NULL THEN total_cents - credited END), 0) AS outstanding,
+      COALESCE(SUM(paid), 0) AS paid
+    FROM balances WHERE $status IS NULL OR $status = CASE
+      WHEN canceled_at IS NOT NULL THEN 'canceled' WHEN credited >= total_cents THEN 'paid'
+      WHEN credited > 0 THEN 'partial' ELSE 'pending' END
+  `))
   const historyMethods = database.prepare(`
     SELECT COALESCE(payment_method_id, method) AS id, MAX(payment_method_name) AS name
     FROM sale_payments GROUP BY COALESCE(payment_method_id, method) ORDER BY name, id
   `)
   const docs = database.prepare('SELECT id, name, created_at AS createdAt FROM sale_documents WHERE sale_id = ? ORDER BY id')
+  const attachmentUsage = database.prepare(`
+    SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes FROM (
+      SELECT length(bytes) AS size FROM sale_documents WHERE sale_id = $id
+      UNION ALL SELECT length(attachment) FROM sale_payments WHERE sale_id = $id AND attachment IS NOT NULL
+    )
+  `)
   const docBytes = database.prepare('SELECT name, bytes FROM sale_documents WHERE id = ?')
   const documentOperation = database.prepare('SELECT sale_id AS saleId FROM sale_documents WHERE operation_key = ? LIMIT 1')
   const insertDoc = database.prepare('INSERT INTO sale_documents (sale_id, operation_key, position, name, bytes) VALUES (?, ?, ?, ?, ?)')
@@ -106,6 +134,8 @@ function createSalesRepository(database) {
   `)
 
   return {
+    attachmentUsage: id => attachmentUsage.get({ id }),
+    catalogPage: (term, skip) => catalogPage.all({ term, skip }),
     getCart: () => { const item = getCart.get(); return { revision: item.revision, ...JSON.parse(item.draft) } },
     setCart: (draft) => setCart.run(JSON.stringify(draft)),
     getItem: (id) => itemById.get(id),
@@ -116,7 +146,7 @@ function createSalesRepository(database) {
     listLines: (id) => lines.all(id).map(({ snapshot, ...line }) => snapshot ? { ...line, combo: JSON.parse(snapshot) } : line),
     listPayments: (id) => payments.all(id),
     history: (filters, before) => historyRows.all({ ...filters, before }),
-    historyTotals: filters => historyTotals.get(filters),
+    historyTotals: filters => Object.fromEntries(Object.entries(historyTotals.get(filters)).map(([key, value]) => [key, compact(value)])),
     historyMethods: () => historyMethods.all(),
     listDocuments: id => docs.all(id),
     getDocument: id => docBytes.get(id),

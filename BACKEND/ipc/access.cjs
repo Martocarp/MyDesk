@@ -37,6 +37,8 @@ function normalizeLogo(bytes) {
   return image.resize(width >= height ? { width: 512 } : { height: 512 }).toPNG()
 }
 
+const { createLoginAttempts } = require('../security/login-attempts.cjs')
+
 function registerAccessIpc(database, assertTrustedSender) {
   const recovery = createRecovery(database)
   const paymentMethods = createPaymentMethods(database)
@@ -61,8 +63,7 @@ function registerAccessIpc(database, assertTrustedSender) {
   let authenticated = false
   let documentVersion = 0
   let busy = false
-  let failedAttempts = 0
-  let retryAfter = 0
+  const loginAttempts = createLoginAttempts(database)
   let reveal = null
 
   function assertAuthenticated() {
@@ -141,23 +142,18 @@ function registerAccessIpc(database, assertTrustedSender) {
   }
 
   async function signIn(password, saved = credentials.get()) {
-    if (Date.now() < retryAfter) return failure('Demasiados intentos. Esperá unos segundos y volvé a intentar.')
+    if (loginAttempts.blocked()) return failure('Demasiados intentos. Esperá unos segundos y volvé a intentar.')
     if (!saved) return { ...failure('Primero configurá el comercio.'), view: 'setup' }
     if (typeof password !== 'string' || !password.length || password.length > 128) {
       return failure('Ingresá la contraseña del comercio.', 'password')
     }
 
     if (!await matchesSecret(password, saved.password_salt, saved.password_hash)) {
-      failedAttempts += 1
-      if (failedAttempts === 5) {
-        retryAfter = Date.now() + 15000
-        failedAttempts = 0
-      }
+      loginAttempts.fail()
       return failure('Contraseña incorrecta.', 'password')
     }
 
-    failedAttempts = 0
-    retryAfter = 0
+    loginAttempts.clear()
     return { ok: true }
   }
 
@@ -214,8 +210,7 @@ function registerAccessIpc(database, assertTrustedSender) {
     if (password !== confirmation) return failure('Las contraseñas no coinciden.', 'confirmation')
     const result = await recovery.reset(password, current)
     if (!result.ok) return result
-    failedAttempts = 0
-    retryAfter = 0
+    loginAttempts.clear()
     return revealCode(result.nextCode, 'login')
   }
 
@@ -275,7 +270,7 @@ function registerAccessIpc(database, assertTrustedSender) {
     documentVersion += 1
   }
 
-  return { assertAuthenticated, revokeAccess }
+  return { assertAuthenticated, revokeAccess, accessVersion: () => documentVersion }
 }
 
 module.exports = { registerAccessIpc }

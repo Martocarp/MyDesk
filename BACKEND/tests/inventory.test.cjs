@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { fixturePdf } = require('./attachment-fixtures.cjs')
 const test = require('node:test')
 const { mkdtempSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -100,7 +101,7 @@ test('exige importes y stock explícitos y conserva texto y fracciones válidas'
     ['Café & té (x2)', 0.01, 0.03, 1.125, null])
 })
 
-test('elimina del catálogo con o sin historial y permite reutilizar el código con un ID nuevo', (t) => {
+test('elimina del catálogo con o sin historial y permite reutilizar el código con un ID nuevo', async (t) => {
   const { db, repository, inventory, product } = fixture(t)
   const cash = createCashRepository(db)
   const sales = createSalesService(db, createSalesRepository(db), cash, repository)
@@ -131,9 +132,9 @@ test('elimina del catálogo con o sin historial y permite reutilizar el código 
   assert.equal(repository.findProduct(historic.id).active, 1)
   assert.equal(createCashService(db, cash).openCash({ opening: '0' }).ok, true)
   const cart = sales.saveCart({ revision: sales.getRegister().draft.revision, lines: [{ itemId, quantity: '1' }] }).data
-  const sale = sales.checkout({ operationKey: 'inventario-deuda-001', type: 'debt', debtor: 'Prueba',
+  const sale = (await sales.checkout({ operationKey: 'inventario-deuda-001', type: 'debt', debtor: 'Prueba',
     revision: cart.draft.revision, expectedTotal: cart.totals.total,
-    payments: [{ method: 'transfer', amount: '100', attachment: { name: 'comprobante.pdf', bytes: Buffer.from('%PDF-prueba') } }] }).data.sale
+    payments: [{ method: 'transfer', amount: '100', attachment: { name: 'comprobante.pdf', bytes: fixturePdf() } }] })).data.sale
   const before = dashboard(period).data.summary
   assert.equal(before.sales, 16000 * 100)
   assert.equal(inventory.deleteProduct(beforeSale.input).ok, false)
@@ -145,7 +146,7 @@ test('elimina del catálogo con o sin historial y permite reutilizar el código 
   assert.equal(inventory.restock({ itemId, operationKey: 'restock-after-deleted' }).ok, false)
   assert.deepEqual(sales.listSales().data, [sale])
   assert.deepEqual(inventory.history({ itemId }).item.map(({ kind }) => kind), ['sale', 'initial'])
-  assert.deepEqual(sales.getAttachment(sale.payments[0].id).data.bytes, new Uint8Array(Buffer.from('%PDF-prueba')))
+  assert.deepEqual(sales.getAttachment(sale.payments[0].id).data.bytes, new Uint8Array(fixturePdf()))
   assert.ok(!sales.getRegister().catalog.some(item => item.id === itemId))
   const after = dashboard(period).data.summary
   for (const field of ['sales', 'received', 'gross', 'cost', 'pendingDebt']) assert.equal(after[field], before[field])
@@ -195,7 +196,7 @@ test('elimina categorías vacías o con productos sin historial y rechaza una co
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
 })
 
-test('elimina una categoría inactiva con ventas, preserva referencias y permite reutilizar su nombre', (t) => {
+test('elimina una categoría inactiva con ventas, preserva referencias y permite reutilizar su nombre', async (t) => {
   const { db, repository, inventory, product } = fixture(t)
   const sales = createSalesService(db, createSalesRepository(db), createCashRepository(db), repository)
   const first = inventory.saveProduct(product).item
@@ -203,8 +204,8 @@ test('elimina una categoría inactiva con ventas, preserva referencias y permite
   const category = inventory.list().categories[0]
   const itemId = first.items[0].id
   const cart = sales.saveCart({ revision: 0, lines: [{ itemId, quantity: '1' }] }).data
-  const sale = sales.checkout({ operationKey: 'venta-categoria-01', type: 'debt', debtor: 'Prueba',
-    revision: cart.draft.revision, expectedTotal: cart.totals.total }).data.sale
+  const sale = (await sales.checkout({ operationKey: 'venta-categoria-01', type: 'debt', debtor: 'Prueba',
+    revision: cart.draft.revision, expectedTotal: cart.totals.total })).data.sale
   assert.equal(inventory.setActive({ type: 'category', id: category.id, active: false }).ok, true)
   assert.equal(inventory.saveCategory({ name: category.name.toUpperCase() }).ok, false)
   const { input: deletion, preview } = deletionFor(inventory, 'category', category.id)
@@ -225,7 +226,7 @@ test('elimina una categoría inactiva con ventas, preserva referencias y permite
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
 })
 
-test('una línea eliminada queda pendiente de retirar y jamás se confirma ni altera Caja o stock', (t) => {
+test('una línea eliminada queda pendiente de retirar y jamás se confirma ni altera Caja o stock', async (t) => {
   const { db, repository, inventory, product } = fixture(t)
   const sales = createSalesService(db, createSalesRepository(db), createCashRepository(db), repository)
   const first = inventory.saveProduct(product).item
@@ -237,8 +238,8 @@ test('una línea eliminada queda pendiente de retirar y jamás se confirma ni al
   assert.deepEqual(register.draft.lines, items)
   assert.equal(register.totals.total, 16000 * 100)
   assert.match(register.warning, /Quitá los productos no disponibles/)
-  const checkout = sales.checkout({ operationKey: 'venta-carrito-invalida', type: 'debt', debtor: 'Prueba',
-    revision: cart.draft.revision, expectedTotal: cart.totals.total })
+  const checkout = (await sales.checkout({ operationKey: 'venta-carrito-invalida', type: 'debt', debtor: 'Prueba',
+    revision: cart.draft.revision, expectedTotal: cart.totals.total }))
   assert.equal(checkout.ok, false)
   assert.equal(sales.saveCart({ revision: cart.draft.revision, lines: [{ ...items[0], quantity: '3' }] }).ok, false)
   const removed = sales.saveCart({ revision: cart.draft.revision, lines: items.slice(1) })

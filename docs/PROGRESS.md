@@ -1,18 +1,18 @@
 # Progreso de MyDesk
 
-## Resumen operativo · 4 de diciembre de 2026
+## Resumen operativo · 5 de diciembre de 2026
 
 | Campo | Estado |
 | --- | --- |
 | Rama activa | `feat/inventario-fase-2`. |
-| Tarea aprobada | Fase 6 · Compras, Proveedores y traslados internos. |
-| Implementado | Directorio, pedidos, PDF, recepciones parciales, prorrateo de envío, pagos y reintegros. Traslados internos y consulta en Historial. |
-| Probado | 41 pruebas, lint y build. Electron con perfil descartable verificó una orden PDF, la recepción parcial, el pago mixto, el reintegro, el traslado y la reapertura. |
-| Aprobación | Fase 6 en revisión. La versión auditada aún requiere correcciones antes de distribuirse. |
-| Pendientes | Corregir la conciliación de Caja y la validación de respaldos. Completar la revisión funcional y visual de la fase 6. Inicio de la fase 7 sujeto a aprobación. |
-| Próxima tarea | Validar fondos para egresos y aperturas y conservar el saldo de perfiles migrados. Repetir la conciliación con bases descartables. |
-| Razonamiento recomendado | **HIGH** por el impacto en transacciones, arqueos y saldos históricos. |
-| Último commit | `8c04d6a` · `carpetas en back y front`. |
+| Tarea aprobada | Cierre de correcciones de auditoría de MyDesk V1.0.0. El desarrollo funcional está finalizado y las nuevas funcionalidades están congeladas. |
+| Implementado | qpdf en WebAssembly reemplaza la validación PDF propia. Se conserva la migración 17 y los cambios de Caja, respaldos, reintentos, stock, acceso, precisión y paginación verificados en la auditoría. |
+| Probado | 52 pruebas automatizadas, 16 comprobaciones comerciales, 2 de interrupción y 48 de interfaz en 12 recorridos con Electron 45.6.1. Pasaron lint, compilación y auditoría npm de la raíz. Evidencia en `tmp/cierre-auditoria-2026-12-05/`. |
+| Aprobación | Correcciones de auditoría verificadas. El pulido estético y UI/UX requiere autorización. |
+| Pendientes | Pulido, testing integral final y distribución. Se documentó el costo de las agregaciones grandes de Inicio como riesgo residual. El instalador se crea y verifica en distribución. |
+| Próxima tarea | Pulido estético y UI/UX después de la autorización. |
+| Razonamiento recomendado | **MEDIUM** para revisar navegación, consistencia visual y tamaños de ventana con los flujos aprobados. |
+| Último commit | `4f891af` · `1ra AUDITORIA`. |
 
 ## Módulos en revisión
 
@@ -26,6 +26,8 @@
 ## Verificación y continuación
 
 - La auditoría integral del 4 de diciembre registró 114 comprobaciones, 102 aprobadas y 12 fallidas. Confirmó retiros superiores al efectivo disponible, aperturas que generan faltantes ficticios al cerrar, cambios de saldo al abrir Caja en perfiles históricos y aceptación de respaldos con importes inconciliables. Los informes y la evidencia se conservaron localmente en `tmp/auditoria-mydesk-v1-2026-12-04/`.
+- El 5 de diciembre se corrigieron y verificaron los tres casos de Caja, el rechazo del respaldo inconciliable y el agregado exacto de centavos. Los escenarios SIM-01 y SIM-02 volvieron a conciliar efectivo, fondos virtuales, inventario, obligaciones y ganancias. Se mantuvo separado el informe de la auditoría original.
+- El cierre verificó MD-01 a MD-13 y reemplazó el parser propio de PDF sin cambios de esquema. Los PDF con referencias dañadas, truncamiento o contraseña se rechazaron antes de guardar. Se conservaron los adjuntos históricos y las optimizaciones de Inventario, Ventas e Inicio.
 - Las pruebas de backend cubren las migraciones, la precisión de costos, el aislamiento de variantes, la reversión de escrituras, el stock insuficiente, la idempotencia, el arqueo, las estadísticas, la restauración y la rotación del código con límite persistente de intentos.
 - La prueba en Electron cubrió el acceso protegido, la creación de variantes, el ticket con pago mixto, la deuda con Caja cerrada, el cobro parcial, la anulación, el PDF, los comprobantes y la persistencia del carrito tras la reapertura. También se aplicó un respaldo al reiniciar y se comprobó la copia de recuperación. Los perfiles y archivos de prueba se crearon en la carpeta temporal.
 - Se revisaron capturas de las pantallas y formularios renderizados en Electron. Se midió el ancho disponible a 660 × 520, 1366 × 768 y 1920 × 1080. Los diálogos de archivo recibieron rutas temporales en las pruebas automatizadas.

@@ -15,6 +15,7 @@ const { createDashboardService } = require('../services/dashboard-service.cjs')
 const { createPaymentMethods } = require('../services/payment-methods.cjs')
 const { createCapitalRepository, readCapital } = require('../services/business-capital.cjs')
 const { localPeriod } = require('../utils/local-period.cjs')
+const { fixturePdf, fixturePng } = require('./attachment-fixtures.cjs')
 
 function fixture(t, initialized = true) {
   const db = openDatabase(':memory:')
@@ -30,6 +31,7 @@ function fixture(t, initialized = true) {
   const itemId = product.items[0].id
   const cash = createCashRepository(db)
   const cashService = createCashService(db, cash)
+  if (initialized) createCapitalRepository(db).add({ physical: 50000, virtual: 0 })
   const sales = createSalesService(db, createSalesRepository(db), cash, inventory)
   const draft = (quantity, options = {}) => sales.saveCart({
     revision: sales.getRegister().draft.revision, lines: [{ itemId, quantity }], ...options,
@@ -38,17 +40,17 @@ function fixture(t, initialized = true) {
   return { db, itemId, inventory, cashService, sales, draft, open }
 }
 
-test('Historial filtra fechas locales, cliente, ticket, estado y pago sin cargar los documentos', (t) => {
+test('Historial filtra fechas locales, cliente, ticket, estado y pago sin cargar los documentos', async (t) => {
   const { db, sales, draft, open, itemId } = fixture(t)
   open()
   db.prepare('UPDATE inventory_products SET brand = ?').run('Marca histórica')
   const cart = draft('1')
-  const document = { name: 'factura.pdf', bytes: Buffer.from('%PDF-1.7') }
+  const document = { name: 'factura.pdf', bytes: fixturePdf() }
   const args = { operationKey: 'historial-filtro-001', type: 'debt', debtor: 'Álvarez', revision: cart.draft.revision,
     expectedTotal: 10000, payments: [{ method: 'transfer', amount: '30' }], documents: [document] }
-  assert.equal(sales.checkout({ ...args, documents: [{ name: 'fallo.png', bytes: document.bytes }] }).ok, false)
-  const sale = sales.checkout(args).data.sale
-  assert.equal(sales.checkout(args).data.sale.id, sale.id)
+  assert.equal((await sales.checkout({ ...args, documents: [{ name: 'fallo.png', bytes: document.bytes }] })).ok, false)
+  const sale = (await sales.checkout(args)).data.sale
+  assert.equal((await sales.checkout(args)).data.sale.id, sale.id)
   assert.equal(sale.lines[0].brand, 'Marca histórica')
   assert.equal(sale.documents.length, 1)
   const day = { from: '2026-02-28', to: '2026-02-28' }
@@ -66,10 +68,10 @@ test('Historial filtra fechas locales, cliente, ticket, estado y pago sin cargar
   for (const ticket of [[sale.id], false, '0', '1e1', '9007199254740992']) {
     assert.equal(sales.history({ ...query, ticket }).ok, false)
   }
-  const png = { name: 'imagen.png', bytes: Buffer.from('89504e470d0a1a0a', 'hex') }
+  const png = { name: 'imagen.png', bytes: fixturePng() }
   const upload = { saleId: sale.id, operationKey: 'archivo-historia-01', documents: [png] }
-  assert.equal(sales.addDocuments(upload).data.length, 2)
-  assert.equal(sales.addDocuments(upload).data.length, 2)
+  assert.equal((await sales.addDocuments(upload)).data.length, 2)
+  assert.equal((await sales.addDocuments(upload)).data.length, 2)
   db.prepare('UPDATE inventory_items SET active = 0, deleted_at = CURRENT_TIMESTAMP WHERE id = ?').run(itemId)
   db.exec("UPDATE inventory_products SET brand = 'Marca nueva'")
   const historical = sales.getSale({ id: sale.id }).data
@@ -121,29 +123,29 @@ test('los campos decimales del frontend distinguen cantidades válidas de borrad
   assert.throws(() => localPeriod({ from: '9999-12-31', to: '9999-12-31' }), /límites/)
 })
 
-test('valida adjuntos de pagos y documentos sin liquidar un ticket inválido', (t) => {
+test('valida adjuntos de pagos y documentos sin liquidar un ticket inválido', async (t) => {
   const { sales, draft, open, db, itemId, inventory } = fixture(t)
   open()
   const cart = draft('1', { note: '  Pedido de Zoé  ' })
   assert.equal(cart.draft.note, 'Pedido de Zoé')
   const payload = { operationKey: 'ticket-adjuntos-validados', revision: cart.draft.revision, type: 'ticket', expectedTotal: 10000 }
-  const bytes = Buffer.from('%PDF-1.7\nprueba')
-  const invalid = sales.checkout({ ...payload, payments: [{ method: 'cash', amount: '100', attachment: { name: 'pago.png', bytes } }] })
+  const bytes = fixturePdf()
+  const invalid = (await sales.checkout({ ...payload, payments: [{ method: 'cash', amount: '100', attachment: { name: 'pago.png', bytes } }] }))
   assert.match(invalid.message, /extensión/)
   assert.equal(sales.listSales().data.length, 0)
   assert.equal(inventory.findItem(itemId).stockUnits, 10000)
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM cash_movements').get().n, 0)
   assert.equal(sales.getRegister().draft.lines.length, 1)
 
-  const saved = sales.checkout({ ...payload, payments: [{ method: 'cash', amount: '100', attachment: { name: 'CON.pdf', bytes } }],
-    documents: [{ name: '../pedido.pdf', bytes }] })
+  const saved = (await sales.checkout({ ...payload, payments: [{ method: 'cash', amount: '100', attachment: { name: 'CON.pdf', bytes } }],
+    documents: [{ name: '../pedido.pdf', bytes }] }))
   assert.equal(saved.ok, true, saved.message)
   const { sale } = saved.data
   assert.equal(sales.getAttachment(sale.payments[0].id).data.name, 'comprobante.pdf')
   assert.equal(sale.documents[0].name, '_pedido.pdf')
 })
 
-test('capital inicial en centavos, aperturas independientes y consultas de Caja de solo lectura', (t) => {
+test('capital inicial en centavos, aperturas independientes y consultas de Caja de solo lectura', async (t) => {
   const { db, cashService, open, sales, draft } = fixture(t, false)
   assert.deepEqual(readCapital({ capitalMode: 'zero' }).data, { physical: 0, virtual: 0 })
   assert.deepEqual(readCapital({ capitalMode: 'existing', capitalCash: '0', capitalVirtual: '1,15' }).data, { physical: 0, virtual: 115 })
@@ -156,10 +158,10 @@ test('capital inicial en centavos, aperturas independientes y consultas de Caja 
   assert.match(cashService.closeCash({}).message, /capital inicial/)
   const cart = draft('1')
   assert.equal(sales.getRegister().cashInitialized, false)
-  const blockedSale = sales.checkout({ operationKey: 'venta-sin-capital-01', type: 'debt',
-    debtor: 'Temporal', revision: cart.draft.revision, expectedTotal: 10000 })
+  const blockedSale = (await sales.checkout({ operationKey: 'venta-sin-capital-01', type: 'debt',
+    debtor: 'Temporal', revision: cart.draft.revision, expectedTotal: 10000 }))
   assert.match(blockedSale.message, /capital inicial/)
-  assert.match(sales.payDebt({ operationKey: 'cobro-sin-capital-01', saleId: 1 }).message, /capital inicial/)
+  assert.match((await sales.payDebt({ operationKey: 'cobro-sin-capital-01', saleId: 1 })).message, /capital inicial/)
   const capital = createCapitalRepository(db)
   const input = { capitalMode: 'existing', capitalCash: '450,13', capitalVirtual: '800,87' }
   assert.equal(cashService.initializeCapital({ ...input, capitalCash: '-1' }).field, 'capitalCash')
@@ -175,14 +177,15 @@ test('capital inicial en centavos, aperturas independientes y consultas de Caja 
   assert.throws(() => capital.add({ physical: 1, virtual: 1 }), /UNIQUE/)
   const before = cashService.getCash().available
   assert.deepEqual(before, { physical: 45013, virtual: 80087, total: 125100, unverifiedCardIncome: 0 })
-  const session = open().data
+  assert.equal(open().ok, false)
+  const session = cashService.openCash({ opening: '400' }).data
   assert.deepEqual(cashService.getCash().available, before)
   const history = cashService.getPeriod({ from: '2020-01-01', to: '2020-01-31' }).data
   assert.equal(history.rows.length, 0)
   assert.equal(history.sessions.length, 0)
   assert.equal(history.flows.sales, 0)
   assert.equal(cashService.getCash().active.id, session.id)
-  assert.equal(cashService.closeCash({ sessionId: session.id, expected: 50000, counted: '500' }).ok, true)
+  assert.equal(cashService.closeCash({ sessionId: session.id, expected: 40000, counted: '400' }).ok, true)
   assert.deepEqual(cashService.getCash().available, before)
   const dashboard = createDashboardService(db, createDashboardRepository(db))
   const { summary } = dashboard({ from: '2000-01-01', to: '2100-01-01' }).data
@@ -244,28 +247,28 @@ test('la migración reconoce capital previo y actividad sin reinicializar los sa
   }
 })
 
-test('bloquea stock insuficiente y confirma atomicamente un ticket mixto, incluso ante reintento', (t) => {
+test('bloquea stock insuficiente y confirma atomicamente un ticket mixto, incluso ante reintento', async (t) => {
   const { db, sales, open, draft, inventory, itemId, cashService } = fixture(t)
   assert.equal(open().ok, true)
   assert.equal(open().ok, false)
   let cart = draft('12')
   const key = 'ticket-00000000001'
-  assert.match(sales.checkout({ operationKey: key, type: 'ticket', revision: cart.draft.revision, expectedTotal: cart.totals.total,
-    payments: [{ method: 'cash', amount: '1200' }] }).message, /Stock insuficiente/)
+  assert.match((await sales.checkout({ operationKey: key, type: 'ticket', revision: cart.draft.revision, expectedTotal: cart.totals.total,
+    payments: [{ method: 'cash', amount: '1200' }] })).message, /Stock insuficiente/)
   assert.equal(inventory.findItem(itemId).stockUnits, 10000)
   cart = draft('2', { discountMode: 'percent', discount: '10', surchargeMode: 'fixed', surcharge: '5' })
   const payload = { operationKey: key, type: 'ticket', revision: cart.draft.revision, expectedTotal: 18000,
     payments: [{ method: 'cash', amount: '80' }, { method: 'transfer', amount: '100' }] }
   db.exec("CREATE TEMP TRIGGER fail_payment BEFORE INSERT ON sale_payments BEGIN SELECT RAISE(ABORT, 'forced failure'); END")
-  assert.throws(() => sales.checkout(payload), /forced failure/)
+  await assert.rejects(async () => (await sales.checkout(payload)), /forced failure/)
   assert.equal(sales.listSales().data.length, 0)
   assert.equal(inventory.findItem(itemId).stockUnits, 10000)
   assert.equal(sales.getRegister().draft.revision, cart.draft.revision)
   assert.deepEqual(cashService.getCash().active.totals, [])
   db.exec('DROP TRIGGER fail_payment')
-  const { sale } = sales.checkout(payload).data
+  const { sale } = (await sales.checkout(payload)).data
   assert.deepEqual([sale.subtotal, sale.total, sale.discount, sale.surcharge, sale.lines[0].cost], [20000, 18000, 2000, 0, 4000])
-  assert.equal(sales.checkout(payload).data.sale.id, sale.id)
+  assert.equal((await sales.checkout(payload)).data.sale.id, sale.id)
   assert.equal(inventory.findItem(itemId).stockUnits, 8000)
   assert.equal(cashService.getCash().active.expected, 58000)
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM cash_movements').get().n, 2)
@@ -293,7 +296,7 @@ test('administra formas virtuales con recargo decimal y unicidad entre habilitad
   assert.equal(methods.list().some(row => row.id === replacement.id), false)
 })
 
-test('aplica recargo sobre cada parte del pago y conserva el porcentaje histórico', (t) => {
+test('aplica recargo sobre cada parte del pago y conserva el porcentaje histórico', async (t) => {
   const { db, sales, open, draft, cashService } = fixture(t)
   const methods = createPaymentMethods(db)
   const method = methods.save({ name: 'Naranja X', rate: '5' }).data
@@ -301,8 +304,8 @@ test('aplica recargo sobre cada parte del pago y conserva el porcentaje históri
   const cart = draft('1')
   const payload = { operationKey: 'ticket-naranja-001', type: 'ticket', revision: cart.draft.revision, expectedTotal: 10000,
     payments: [{ method: 'cash', amount: '50' }, { method: method.id, amount: '50', expectedRate: 500 }] }
-  assert.equal(sales.checkout({ ...payload, payments: [{ method: method.id, amount: '100', expectedRate: 1000 }] }).ok, false)
-  const { sale } = sales.checkout(payload).data
+  assert.equal((await sales.checkout({ ...payload, payments: [{ method: method.id, amount: '100', expectedRate: 1000 }] })).ok, false)
+  const { sale } = (await sales.checkout(payload)).data
   assert.deepEqual([sale.total, sale.surcharge, sale.paid, sale.balance], [10250, 250, 10250, 0])
   assert.deepEqual(sale.payments.map(({ methodName, rate, surcharge, amount }) => [methodName, rate, surcharge, amount]),
     [['Efectivo', 0, 0, 5000], ['Naranja X', 500, 250, 5250]])
@@ -310,37 +313,38 @@ test('aplica recargo sobre cada parte del pago y conserva el porcentaje históri
   assert.equal(cashService.getCash().movements.find(move => move.methodName === 'Naranja X').amount, 5250)
   assert.equal(methods.save({ id: method.id, name: 'Naranja renovada', rate: '10' }).ok, true)
   const next = draft('1')
-  const recent = sales.checkout({ operationKey: 'ticket-naranja-002', type: 'ticket', revision: next.draft.revision, expectedTotal: 10000,
-    payments: [{ method: method.id, amount: '100', expectedRate: 1000 }] }).data.sale
+  const recent = (await sales.checkout({ operationKey: 'ticket-naranja-002', type: 'ticket', revision: next.draft.revision, expectedTotal: 10000,
+    payments: [{ method: method.id, amount: '100', expectedRate: 1000 }] })).data.sale
   assert.equal(recent.total, 11000)
   assert.equal(methods.setStatus({ id: method.id, status: 'deleted' }).ok, true)
   assert.deepEqual(sales.listSales().data.find(previous => previous.id === sale.id), sale)
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
 })
 
-test('un recargo en el cobro posterior no resta capital de más ni cambia la venta original', (t) => {
+test('un recargo en el cobro posterior no resta capital de más ni cambia la venta original', async (t) => {
   const { db, sales, open, draft } = fixture(t)
   const method = createPaymentMethods(db).save({ name: 'Decimal', rate: '1,5' }).data
   const dashboard = createDashboardService(db, createDashboardRepository(db))
   const period = { from: '2000-01-01', to: '2100-01-01' }
   open()
   const cart = draft('1')
-  const sale = sales.checkout({ operationKey: 'deuda-decimal-001', type: 'debt', debtor: 'Temporal', revision: cart.draft.revision,
-    expectedTotal: 10000, payments: [{ method: method.id, amount: '20' }] }).data.sale
+  const sale = (await sales.checkout({ operationKey: 'deuda-decimal-001', type: 'debt', debtor: 'Temporal', revision: cart.draft.revision,
+    expectedTotal: 10000, payments: [{ method: method.id, amount: '20' }] })).data.sale
   assert.deepEqual([sale.total, sale.balance], [10030, 8000])
-  const partial = sales.payDebt({ operationKey: 'deuda-decimal-002', saleId: sale.id, payments: [{ method: method.id, amount: '40' }] }).data
+  const partial = (await sales.payDebt({ operationKey: 'deuda-decimal-002', saleId: sale.id, payments: [{ method: method.id, amount: '40' }] })).data
   assert.deepEqual([partial.total, partial.paid, partial.balance], [10030, 6090, 4000])
   assert.equal(sales.listSales({ debtOnly: true }).data[0].balance, 4000)
   assert.equal(dashboard(period).data.summary.pendingDebt, 4000)
-  const closed = sales.payDebt({ operationKey: 'deuda-decimal-003', saleId: sale.id, payments: [{ method: method.id, amount: '40' }] }).data
+  const closed = (await sales.payDebt({ operationKey: 'deuda-decimal-003', saleId: sale.id, payments: [{ method: method.id, amount: '40' }] })).data
   assert.deepEqual([closed.total, closed.paid, closed.balance], [10030, 10150, 0])
   assert.equal(sales.listSales({ debtOnly: true }).data.length, 0)
   assert.equal(dashboard(period).data.summary.received, 10150)
 })
 
-test('Caja separa el dinero disponible, los cobros por acreditar y el saldo de la sesión', (t) => {
+test('Caja separa el dinero disponible, los cobros por acreditar y el saldo de la sesión', async (t) => {
   const { db, sales, cashService, draft } = fixture(t)
-  assert.deepEqual(cashService.getCash().available, { physical: 0, virtual: 0, total: 0, unverifiedCardIncome: 0 })
+  db.exec('UPDATE business_capital SET cash_cents = 5000')
+  assert.deepEqual(cashService.getCash().available, { physical: 5000, virtual: 0, total: 5000, unverifiedCardIncome: 0 })
   const first = cashService.openCash({ opening: '50' }).data
   const add = (sessionId, method, concept, amount, suffix) => cashService.addMovement({
     sessionId, method, concept, amount, note: 'Caja de prueba', operationKey: `caja-saldo-${suffix}`,
@@ -359,25 +363,25 @@ test('Caja separa el dinero disponible, los cobros por acreditar y el saldo de l
   const current = cashService.openCash({ opening: '40' }).data
   assert.equal(add(current.id, 'cash', 'expense', '10', 'egreso-fisico').ok, true)
   assert.equal(add(current.id, 'transfer', 'other_income', '5', 'ingreso-virtual').ok, true)
-  const sell = (suffix, type, payments) => {
+  const sell = async (suffix, type, payments) => {
     const cart = draft('1')
-    return sales.checkout({ type, debtor: 'Prueba', revision: cart.draft.revision, expectedTotal: 10000,
-      payments, operationKey: `caja-venta-${suffix}` })
+    return (await sales.checkout({ type, debtor: 'Prueba', revision: cart.draft.revision, expectedTotal: 10000,
+      payments, operationKey: `caja-venta-${suffix}` }))
   }
-  assert.equal(sell('transferencia', 'ticket', [{ method: 'transfer', amount: '100' }]).ok, true)
-  assert.equal(sell('tarjeta', 'ticket', [{ method: 'card', amount: '100' }]).ok, true)
-  const debt = sell('deuda-diferida', 'debt', []).data.sale
-  assert.equal(sales.payDebt({ saleId: debt.id, operationKey: 'caja-cobro-deuda-01', payments: [{ method: 'cash', amount: '20' }] }).ok, true)
+  assert.equal((await sell('transferencia', 'ticket', [{ method: 'transfer', amount: '100' }])).ok, true)
+  assert.equal((await sell('tarjeta', 'ticket', [{ method: 'card', amount: '100' }])).ok, true)
+  const debt = (await sell('deuda-diferida', 'debt', [])).data.sale
+  assert.equal((await sales.payDebt({ saleId: debt.id, operationKey: 'caja-cobro-deuda-01', payments: [{ method: 'cash', amount: '20' }] })).ok, true)
 
   const snapshot = cashService.getCash()
-  assert.deepEqual(snapshot.available, { physical: 5000, virtual: 17500, total: 22500, unverifiedCardIncome: 10000 })
+  assert.deepEqual(snapshot.available, { physical: 5800, virtual: 17500, total: 23300, unverifiedCardIncome: 10000 })
   const { opening, sales: received, debtPayments, otherIncome, expenses, expected } = snapshot.day.session
   assert.deepEqual([opening, received, debtPayments, otherIncome, expenses, expected], [4000, 20000, 2000, 500, 1000, 25500])
   assert.equal(snapshot.day.rows.length, 5)
   assert.equal(snapshot.active.expected, 5000)
   assert.equal(cashService.closeCash({ sessionId: current.id, expected: 5000, counted: '49', note: 'Diferencia contada' }).ok, true)
   const closed = cashService.getCash()
-  assert.equal(closed.available.physical, 4900)
+  assert.equal(closed.available.physical, 5700)
   assert.equal(closed.day.session.expected, 25500)
   assert.equal(closed.day.rows.length, 5)
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM cash_movements').get().count, 6)
@@ -433,51 +437,53 @@ test('migrar una venta con recargo manual conserva su total y los pagos anterior
   assert.deepEqual(migrated.prepare('PRAGMA foreign_key_check').all(), [])
 })
 
-test('registra deuda sin caja, cobra una sola vez y anula conservando registros', (t) => {
+test('registra deuda sin caja, cobra una sola vez y anula conservando registros', async (t) => {
   const { db, sales, open, draft, inventory, itemId, cashService } = fixture(t)
   const cart = draft('2')
-  const sale = sales.checkout({ operationKey: 'deuda-00000000001', type: 'debt', debtor: 'Temporal',
-    revision: cart.draft.revision, expectedTotal: 20000, payments: [] }).data.sale
+  const sale = (await sales.checkout({ operationKey: 'deuda-00000000001', type: 'debt', debtor: 'Temporal',
+    revision: cart.draft.revision, expectedTotal: 20000, payments: [] })).data.sale
   const payload = {
     saleId: sale.id, operationKey: 'deuda-pago-00000000001', payments: [{ method: 'transfer', amount: '80',
-      attachment: { name: 'prueba.pdf', bytes: Uint8Array.from(Buffer.from('%PDF-1.7')) } }],
+      attachment: { name: 'prueba.pdf', bytes: fixturePdf() } }],
   }
   assert.equal(sale.balance, 20000)
-  assert.equal(sales.payDebt(payload).ok, false)
+  assert.equal((await sales.payDebt(payload)).ok, false)
   open()
-  const paid = sales.payDebt(payload).data
+  const paid = (await sales.payDebt(payload)).data
   assert.equal(paid.balance, 12000)
   assert.equal(sales.getAttachment(paid.payments[0].id).data.name, 'prueba.pdf')
-  assert.equal(sales.payDebt(payload).data.paid, 8000)
+  assert.equal((await sales.payDebt(payload)).data.paid, 8000)
   assert.equal(inventory.findItem(itemId).stockUnits, 8000)
   assert.equal(cashService.getCash().active.expected, 50000)
   assert.equal(sales.listSales({ debtOnly: true }).data.length, 1)
   assert.equal(sales.cancelSale({ saleId: sale.id, reason: '' }).ok, false)
   const canceled = sales.cancelSale({ saleId: sale.id, reason: 'Anulación de prueba' }).data
   assert.equal(canceled.settlementPending, 1)
+  assert.equal(canceled.balanceAtCancellation, 12000)
+  assert.equal(canceled.balance, 0)
   assert.equal(sales.listSales({ debtOnly: true }).data.length, 0)
-  assert.equal(sales.payDebt({ ...payload, operationKey: 'deuda-pago-00000000002' }).ok, false)
+  assert.equal((await sales.payDebt({ ...payload, operationKey: 'deuda-pago-00000000002' })).ok, false)
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM cash_movements').get().n, 1)
-  assert.equal(inventory.findItem(itemId).stockUnits, 8000)
+  assert.equal(inventory.findItem(itemId).stockUnits, 10000)
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
 })
 
-test('arqueo conserva movimientos y Dashboard separa ventas válidas, costos históricos y cobros', (t) => {
+test('arqueo conserva movimientos y Dashboard separa ventas válidas, costos históricos y cobros', async (t) => {
   const { db, sales, open, draft, cashService, inventory, itemId } = fixture(t)
   const active = open().data
   const movement = { sessionId: active.id, operationKey: 'movimiento-00000000001',
     method: 'cash', concept: 'withdrawal', amount: '35', note: 'Retiro de prueba' }
   assert.equal(cashService.addMovement(movement).data, cashService.addMovement(movement).data)
   let cart = draft('1')
-  const { sale: ticket } = sales.checkout({ operationKey: 'ticket-00000000003', type: 'ticket',
-    revision: cart.draft.revision, expectedTotal: 10000, payments: [{ method: 'cash', amount: '100' }] }).data
+  const { sale: ticket } = (await sales.checkout({ operationKey: 'ticket-00000000003', type: 'ticket',
+    revision: cart.draft.revision, expectedTotal: 10000, payments: [{ method: 'cash', amount: '100' }] })).data
   cart = draft('2')
-  const { sale: debt } = sales.checkout({ operationKey: 'deuda-00000000003', type: 'debt', debtor: 'Prueba',
-    revision: cart.draft.revision, expectedTotal: 20000, payments: [] }).data
-  assert.equal(sales.payDebt({ saleId: debt.id, operationKey: 'cobro-00000000003', payments: [{ method: 'card', amount: '20' }] }).ok, true)
+  const { sale: debt } = (await sales.checkout({ operationKey: 'deuda-00000000003', type: 'debt', debtor: 'Prueba',
+    revision: cart.draft.revision, expectedTotal: 20000, payments: [] })).data
+  assert.equal((await sales.payDebt({ saleId: debt.id, operationKey: 'cobro-00000000003', payments: [{ method: 'card', amount: '20' }] })).ok, true)
   assert.equal(sales.cancelSale({ saleId: ticket.id, reason: 'Prueba' }).ok, true)
   db.prepare('UPDATE inventory_items SET cost_cents = 8500, minimum_units = stock_units, cost_updated_at = NULL WHERE id = ?').run(itemId)
-  assert.equal(inventory.findItem(itemId).stockUnits, 7000)
+  assert.equal(inventory.findItem(itemId).stockUnits, 8000)
   const date = new Date()
   const day = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
   const dashboard = createDashboardService(db, createDashboardRepository(db))

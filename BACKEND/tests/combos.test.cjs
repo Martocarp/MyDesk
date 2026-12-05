@@ -132,7 +132,7 @@ test('recalcula métricas y disponibilidad sin cambiar el precio guardado ni sus
   assert.equal(catalog.list().products.find(product => product.id === replacement.id).stock, 6)
 })
 
-test('resuelve stock compartido en una transacción y respeta descuentos generales y pagos mixtos', t => {
+test('resuelve stock compartido en una transacción y respeta descuentos generales y pagos mixtos', async t => {
   const { db, combos, sales, cash, inventory, input, a, b, make } = fixture(t)
   const aId = a.items[0].id
   const bId = b.items[0].id
@@ -144,7 +144,7 @@ test('resuelve stock compartido en una transacción y respeta descuentos general
   const over = saveCart(sales, [selection(combo.id, '2'), selection(other.id, '2'), selection(aId, '3')])
   assert.match(over.stockWarning, /todo el carrito/)
   const args = { operationKey: 'combo-carrito-mixto', type: 'ticket', revision: over.draft.revision, expectedTotal: over.totals.total }
-  assert.match(sales.checkout(args).message, /Stock insuficiente/)
+  assert.match((await sales.checkout(args)).message, /Stock insuficiente/)
   assert.equal(inventory.findItem(aId).stockUnits, 10000)
 
   const cart = saveCart(sales, [selection(combo.id, '2'), selection(other.id, '2'), selection(aId, '1')], { discountMode: 'fixed', discount: '1000' })
@@ -155,24 +155,24 @@ test('resuelve stock compartido en una transacción y respeta descuentos general
     payments: [{ method: 'cash', amount: '13000' }, { method: 'transfer', amount: '280000' }] }
   db.exec(`CREATE TEMP TRIGGER reject_combo_stock BEFORE INSERT ON inventory_movements
     WHEN NEW.kind = 'sale' AND NEW.item_id = ${bId} BEGIN SELECT RAISE(ABORT, 'prueba stock'); END`)
-  assert.throws(() => sales.checkout(payload), /prueba stock/)
+  await assert.rejects(async () => (await sales.checkout(payload)), /prueba stock/)
   assert.equal(sales.listSales().data.length, 0)
   assert.equal(inventory.findItem(aId).stockUnits, 10000)
   assert.equal(sales.getRegister().draft.lines.length, 3)
   assert.equal(cash.getCash().active.totals.length, 0)
   db.exec('DROP TRIGGER reject_combo_stock')
-  const { sale } = ok(sales.checkout(payload))
-  assert.equal(ok(sales.checkout(payload)).sale.id, sale.id)
+  const { sale } = ok((await sales.checkout(payload)))
+  assert.equal(ok((await sales.checkout(payload))).sale.id, sale.id)
   assert.deepEqual([sale.lines.length, sale.paid, sale.balance, sale.discount], [3, 29300000, 0, 100000])
   assert.equal(sale.lines[0].combo.price, 7200000)
   assert.deepEqual([inventory.findItem(aId).stockUnits, inventory.findItem(bId).stockUnits], [1000, 4000])
   assert.deepEqual([combos.get(combo.id).available, combos.get(other.id).available], [0, 0])
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM inventory_movements WHERE kind = 'sale'").get().n, 2)
   ok(sales.cancelSale({ saleId: sale.id, reason: 'Se devolvieron los combos' }))
-  assert.deepEqual([inventory.findItem(aId).stockUnits, inventory.findItem(bId).stockUnits], [9000, 6000])
+  assert.deepEqual([inventory.findItem(aId).stockUnits, inventory.findItem(bId).stockUnits], [10000, 6000])
 })
 
-test('registra deuda, costo y utilidad una vez y anula con la composición histórica', t => {
+test('registra deuda, costo y utilidad una vez y anula con la composición histórica', async t => {
   const { db, sales, cash, combos, catalog, inventory, input, a, b, creatine, make } = fixture(t)
   const aId = a.items[0].id
   const bId = b.items[0].id
@@ -180,17 +180,17 @@ test('registra deuda, costo y utilidad una vez y anula con la composición hist�
   const cart = saveCart(sales, [selection(combo.id, '1')])
   const args = { type: 'debt', debtor: 'Cliente', operationKey: 'deuda-combo-principal', revision: cart.draft.revision,
     expectedTotal: cart.totals.total, payments: [{ method: 'cash', amount: '30000' }] }
-  assert.match(sales.checkout(args).message, /Abrí Caja/)
+  assert.match((await sales.checkout(args)).message, /Abrí Caja/)
   ok(cash.openCash({ opening: '0' }))
-  const { sale } = ok(sales.checkout(args))
+  const { sale } = ok((await sales.checkout(args)))
   assert.deepEqual([sale.total, sale.paid, sale.balance, sale.lines[0].cost], [7200000, 3000000, 4200000, 5500000])
   assert.deepEqual(sale.lines[0].combo.components.map(row => [row.itemId, row.quantity, row.cost, row.price]),
     [[aId, 2000, 2000000, 3000000], [bId, 1000, 1500000, 2000000]])
   const method = ok(createPaymentMethods(db).save({ name: 'Transferencia QR', rate: '2,5' }))
   const paymentArgs = { saleId: sale.id, operationKey: 'deuda-combo-cobro-posterior', payments: [{ method: method.id, amount: '20000' }] }
-  assert.equal(ok(sales.payDebt(paymentArgs)).balance, 2200000)
-  assert.equal(ok(sales.payDebt(paymentArgs)).balance, 2200000)
-  assert.equal(sales.payDebt({ ...paymentArgs, operationKey: 'deuda-combo-cobro-excesivo', payments: [{ method: 'cash', amount: '22000,01' }] }).ok, false)
+  assert.equal(ok((await sales.payDebt(paymentArgs))).balance, 2200000)
+  assert.equal(ok((await sales.payDebt(paymentArgs))).balance, 2200000)
+  assert.equal((await sales.payDebt({ ...paymentArgs, operationKey: 'deuda-combo-cobro-excesivo', payments: [{ method: 'cash', amount: '22000,01' }] })).ok, false)
   assert.equal(cash.getCash().available.total, 5050000)
 
   const period = { from: '2000-01-01', to: '2099-12-31' }
@@ -215,7 +215,7 @@ test('registra deuda, costo y utilidad una vez y anula con la composición hist�
   assert.equal(cash.getCash().available.total, 5050000)
 })
 
-test('migra desde la v14 y conserva combos fraccionados, carrito y tickets al reabrir SQLite', t => {
+test('migra desde la v14 y conserva combos fraccionados, carrito y tickets al reabrir SQLite', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'MyDesk-combos-'))
   let db
   t.after(() => {
@@ -243,10 +243,10 @@ test('migra desde la v14 y conserva combos fraccionados, carrito y tickets al re
   assert.deepEqual(reopened.sales.getRegister().draft, cart.draft)
   const changed = ok(reopened.combos.save({ ...recipe, ...version(combo), name: 'Granel grande' }))
   const args = { type: 'debt', debtor: 'Cliente', operationKey: 'combo-reabierto-sin-caja', expectedTotal: combo.price }
-  assert.match(reopened.sales.checkout({ ...args, revision: cart.draft.revision }).message, /Cambió el combo/)
+  assert.match((await reopened.sales.checkout({ ...args, revision: cart.draft.revision })).message, /Cambió el combo/)
   assert.equal(changed.price, combo.price)
   const refreshed = saveCart(reopened.sales, cart.draft.lines)
-  const { sale } = ok(reopened.sales.checkout({ ...args, revision: refreshed.draft.revision }))
+  const { sale } = ok((await reopened.sales.checkout({ ...args, revision: refreshed.draft.revision })))
   assert.equal(sale.balance, 470)
   db.close()
 

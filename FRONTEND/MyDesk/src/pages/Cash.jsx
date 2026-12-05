@@ -240,7 +240,7 @@ function CashPeriod({ period, formatMoney, onDetails, onSession }) {
   </>
 }
 
-function CashOperation({ mode, active, preferredPayment, formatMoney, onClose, onSaved }) {
+function CashOperation({ mode, active, available, preferredPayment, formatMoney, onClose, onSaved }) {
   const { rows: paymentMethods, loadError: methodsError, reload: reloadMethods } = usePaymentMethods()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -261,6 +261,19 @@ function CashOperation({ mode, active, preferredPayment, formatMoney, onClose, o
     if (amount === null || (!opening && !closing && amount === 0)) {
       setError(`Ingresá ${opening ? 'el efectivo inicial' : closing ? 'el efectivo contado' : 'un importe mayor a cero'} con hasta dos decimales.`)
       return
+    }
+    if (opening && amount > Math.max(0, available.physical)) {
+      setError('El efectivo inicial supera el saldo disponible del negocio.')
+      return
+    }
+    if (!opening && !closing && ['expense', 'withdrawal', 'supplier', 'other_expense'].includes(data.concept)) {
+      const method = paymentMethods.find(item => String(item.id) === data.method)?.ledgerMethod
+      const limit = method === 'cash' ? Math.min(available.physical, active.expected)
+        : method === 'transfer' ? available.virtual : 0
+      if (amount > limit) {
+        setError('El medio elegido no tiene fondos disponibles suficientes para el egreso.')
+        return
+      }
     }
     if (!opening && (!closing || difference !== 0) && !data.note.trim()) {
       setError(closing ? 'Ingresá una observación para la diferencia de Caja.' : 'Completá el motivo del movimiento.')
@@ -449,7 +462,7 @@ export default function Cash({ preferredPayment, period, onPeriodChange }) {
         </div>
         <footer className="inventory-dialog-footer"><button type="button" className="inventory-secondary" onClick={() => setModal(null)}>Cerrar</button></footer>
       </Modal>}
-      {modal?.type === 'operation' && <CashOperation mode={modal.mode} active={snapshot.active} preferredPayment={preferredPayment}
+      {modal?.type === 'operation' && <CashOperation mode={modal.mode} active={snapshot.active} available={snapshot.available} preferredPayment={preferredPayment}
         formatMoney={formatMoney} onClose={() => setModal(null)} onSaved={message => {
           setModal(null)
           setNotice(message)

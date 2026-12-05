@@ -6,7 +6,6 @@ import { decimalInput, money, quantity } from '../utils/commercial.js'
 import { parseDecimal } from '../validators/form-values.js'
 import '../styles/Commercial.css'
 
-const normalize = value => value?.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
 const withLines = draft => ({ ...draft, lines: draft.lines ?? [] })
 
 function ProductName({ item }) {
@@ -39,6 +38,9 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
   const [snapshot, setSnapshot] = useState(null)
   const [draft, setDraft] = useState(() => withLines({}))
   const [query, setQuery] = useState('')
+  const [catalog, setCatalog] = useState({ items: [], next: null })
+  const [cursor, setCursor] = useState(null)
+  const [catalogBusy, setCatalogBusy] = useState(true)
   const [page, setPage] = useState('sale')
   const [checkout, setCheckout] = useState(null)
   const [debt, setDebt] = useState(null)
@@ -53,7 +55,7 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
 
   useEffect(() => {
     let current = true
-    window.mydesk.getRegister().then(data => {
+    window.mydesk.getRegister({ compact: true }).then(data => {
       if (!current) return
       revision.current = data.draft.revision
       setDraft(withLines(data.draft))
@@ -63,16 +65,27 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
   }, [attempt])
 
   useEffect(() => {
+    let current = true
+    const timer = setTimeout(async () => {
+      try {
+        const result = await window.mydesk.listSaleCatalog({ query, ...cursor })
+        if (!result.ok) throw new Error(result.message)
+        if (current) setCatalog(result.data)
+      } catch {
+        if (current) setError('No se pudieron consultar los productos disponibles.')
+      } finally {
+        if (current) setCatalogBusy(false)
+      }
+    }, query ? 100 : 0)
+    return () => { current = false; clearTimeout(timer) }
+  }, [query, cursor, attempt, version, snapshot?.draft.revision])
+
+  useEffect(() => {
     if (checkout) summary.current?.scrollIntoView({ block: 'start' })
   }, [checkout])
 
-  const catalog = snapshot?.catalog ?? []
-  const byId = new Map(catalog.map(item => [item.id, item]))
   const priced = new Map((snapshot?.totals?.lines ?? []).map(item => [item.id, item]))
-  const term = normalize(query.trim())
-  const filtered = catalog.filter(item => !term || [item.name, item.brand, item.sku, item.barcode, item.valueOne, item.valueTwo,
-    ...(item.isCombo ? ['combo', ...item.components.map(component => component.name)] : [])]
-    .some(value => normalize(value)?.includes(term)))
+  const byId = new Map([...catalog.items.map(item => [item.id, item]), ...priced])
   const blocked = draft.lines.some(line => !byId.has(line.itemId))
 
   function persist(next) {
@@ -148,10 +161,12 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
           <div className="ticket-grid">
             <section className="commercial-panel ticket-items">
               <label className="inventory-field">Buscar producto
-                <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nombre, marca o código" />
+                <input type="search" value={query} maxLength={120} onChange={event => {
+                  setQuery(event.target.value); setCursor(null); setCatalogBusy(true)
+                }} placeholder="Nombre, marca o código" />
               </label>
-              <ul className="commercial-list ticket-catalog" aria-label="Productos disponibles">
-                {filtered.map(item => <li key={item.id} className="commercial-line">
+              <ul className="commercial-list ticket-catalog" aria-label="Productos disponibles" aria-busy={catalogBusy}>
+                {!catalogBusy && catalog.items.map(item => <li key={item.id} className="commercial-line">
                   <div><strong><ProductName item={item} /></strong>
                     <small>{item.isCombo ? `Disponibles ${item.available}` : `Stock ${quantity(item.stock)}`}</small>
                     {item.reason && <small>{item.reason}</small>}
@@ -161,7 +176,15 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
                     onClick={() => stepQuantity(item, 1)}>Agregar</button>
                 </li>)}
               </ul>
-              {!filtered.length && <p className="commercial-muted">No hay productos para mostrar.</p>}
+              {!catalog.items.length && !catalogBusy && <p className="commercial-muted">No hay productos para mostrar.</p>}
+              {(cursor || catalog.next) && <div className="commercial-actions">
+                {cursor && <button type="button" className="inventory-secondary" disabled={catalogBusy} onClick={() => {
+                  setCursor(null); setCatalogBusy(true)
+                }}>Primera página</button>}
+                {catalog.next && <button type="button" className="inventory-secondary" disabled={catalogBusy} onClick={() => {
+                  setCursor(catalog.next); setCatalogBusy(true)
+                }}>Siguiente página</button>}
+              </div>}
               <h2>Carrito ({draft.lines.length})</h2>
               {!draft.lines.length && <p className="commercial-muted">Agregá productos para comenzar.</p>}
               <ul className="commercial-list ticket-cart">
@@ -197,7 +220,7 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
                 <div><dt>Descuento</dt><dd>{money(snapshot.totals?.discount ?? 0)}</dd></div>
                 <div><dt>Importe base</dt><dd className="sale-accent">{money(snapshot.totals?.total ?? 0)}</dd></div>
               </dl>
-              {checkout ? <SalePayments checkout={checkout} cashOpen={snapshot.cashOpen} preferredPayment={preferredPayment} inline
+              {checkout ? <SalePayments checkout={checkout} cashOpen={snapshot.cashOpen} sessionId={snapshot.sessionId} preferredPayment={preferredPayment} inline
                 onClose={() => setCheckout(null)} onSubmit={result => onSaleConfirmed(result.sale.id)} /> : <>
                 <Discount draft={draft} onChange={changes => edit(changes)} onSave={changes => edit(changes, true)} />
                 <details className="sale-extras">
@@ -213,7 +236,7 @@ export default function Sales({ preferredPayment, onSaleConfirmed, businessName 
           </div>
         </>}
         {page === 'debts' && <SaleHistory version={version} debtOnly cashOpen={snapshot.cashOpen} onPayment={setDebt} businessName={businessName} />}
-        {debt && <SalePayments debt={debt} cashOpen={snapshot.cashOpen} preferredPayment={preferredPayment}
+        {debt && <SalePayments debt={debt} cashOpen={snapshot.cashOpen} sessionId={snapshot.sessionId} preferredPayment={preferredPayment}
           onClose={() => setDebt(null)} onSubmit={result => {
             setDebt(null)
             setNotice(`Cobro registrado. Saldo ${money(result.balance)}.`)

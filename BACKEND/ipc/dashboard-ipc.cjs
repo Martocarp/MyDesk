@@ -1,13 +1,51 @@
 const { writeFile } = require('node:fs/promises')
-const { BrowserWindow, dialog, ipcMain } = require('electron')
-const { createDashboardRepository } = require('../repositories/dashboard-repository.cjs')
-const { createDashboardService } = require('../services/dashboard-service.cjs')
+const { join } = require('node:path')
+const { Worker } = require('node:worker_threads')
+const { app, BrowserWindow, dialog, ipcMain } = require('electron')
+const { localPeriod } = require('../utils/local-period.cjs')
+const { resultOf } = require('../utils/commercial-errors.cjs')
 
-function registerDashboardIpc(database, assertAccess) {
-  const getDashboard = createDashboardService(database, createDashboardRepository(database))
-  ipcMain.handle('dashboard:get', (event, input) => {
+function registerDashboardIpc(filename, assertAccess) {
+  let worker
+  let sequence = 0
+  const pending = new Map()
+  const failure = { ok: false, message: 'No se pudo consultar el período. Volvé a intentar.' }
+  function startWorker() {
+    const readWorker = new Worker(join(__dirname, '../services/dashboard-worker.cjs'), { workerData: filename })
+    const stopped = () => {
+      if (worker !== readWorker) return
+      worker = null
+      for (const resolve of pending.values()) resolve(failure)
+      pending.clear()
+    }
+    readWorker.on('message', ({ id, result }) => {
+      pending.get(id)?.(result)
+      pending.delete(id)
+    })
+    readWorker.on('error', stopped)
+    readWorker.on('exit', stopped)
+    return readWorker
+  }
+  app.once('will-quit', () => worker?.terminate())
+
+  ipcMain.handle('dashboard:get', async (event, input) => {
     assertAccess(event)
-    return getDashboard(input)
+    const period = resultOf(() => localPeriod(input))
+    if (!period.ok) return period
+    if (pending.size >= 4) return { ok: false, message: 'Hay consultas en curso. Volvé a intentar.' }
+    const result = await new Promise(resolve => {
+      const id = ++sequence
+      try {
+        worker ??= startWorker()
+        pending.set(id, resolve)
+        worker.postMessage({ id, input: { from: input.from, to: input.to, compact: input.compact === true } })
+      } catch {
+        pending.delete(id)
+        resolve(failure)
+      }
+    })
+    assertAccess(event)
+    return result
   })
   ipcMain.handle('dashboard:export-pdf', async (event) => {
     assertAccess(event)

@@ -5,6 +5,7 @@ const { requireAvailableFunds } = require('./cash-service.cjs')
 const { validate, readId, readText, readDecimal } = require('../validators/validation.cjs')
 const { resultOf } = require('../utils/commercial-errors.cjs')
 const { operationKey, roundRatio } = require('../utils/commercial-values.cjs')
+const { createOperationRequests } = require('../utils/operation-requests.cjs')
 const { localPeriod } = require('../utils/local-period.cjs')
 
 const maxMoney = 999999999999
@@ -34,6 +35,7 @@ function distributeShipping(rows, shipping) {
 }
 
 function createPurchasesService(database, repository, inventory, catalog, cash) {
+  const checkRequest = createOperationRequests(database)
   const methods = createPaymentMethods(database)
   const capital = createCapitalRepository(database)
 
@@ -127,6 +129,7 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
     return resultOf(() => transaction(database, () => {
       const key = operationKey(input?.operationKey)
       const previous = repository.event(key)
+      checkRequest('purchase', key, { ...input, action: kind }, previous)
       if (previous) {
         validate(previous.kind === kind && (kind === 'create' || previous.orderId === input.id), 'La operación ya se usó para otro registro.')
         return detail(previous.orderId)
@@ -235,6 +238,7 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
 
   function orders(input = {}) {
     return resultOf(() => transaction(database, () => {
+      validate(input && typeof input === 'object' && !Array.isArray(input), 'El filtro de compras no es válido.')
       const period = input.from !== undefined || input.to !== undefined ? localPeriod(input) : { start: '0001-01-01', end: '9999-01-01' }
       const before = readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, 'La página no es válida.')
       const supplierId = input.supplierId == null ? null : readId(input.supplierId, undefined, 'El proveedor no es válido.')

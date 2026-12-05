@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { presentationText } from '../utils/inventory-presentation.js'
 import { parseDecimal } from '../validators/form-values.js'
 
@@ -49,6 +49,7 @@ export default function InventoryProductForm({ options, product, categoryId, onS
   }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const operationKey = useRef(null)
   const cost = parseDecimal(draft.cost, 2)
   const stock = parseDecimal(draft.stock, 3)
   const minimumStock = parseDecimal(draft.minimumStock, 3)
@@ -104,6 +105,7 @@ export default function InventoryProductForm({ options, product, categoryId, onS
       const result = await window.mydesk.saveInventoryProduct({
         ...draft,
         id: product?.productId, itemId: product?.id, revision: product?.revision,
+        operationKey: product ? (operationKey.current ??= crypto.randomUUID()) : undefined,
         categoryId: draft.categoryId === 'new' ? undefined : Number(draft.categoryId),
         categoryName: draft.categoryId === 'new' ? draft.categoryName : undefined,
         formatId: !draft.formatId || draft.formatId === 'new' ? null : Number(draft.formatId),

@@ -91,7 +91,9 @@ export default function SaleDetail({ id, cashOpen, businessName, onClose, onPaym
               <dl className="commercial-grid commercial-totals">
                 {[
                   ['Subtotal', sale.subtotal], ['Descuento', sale.discount], ['Recargo inicial', sale.surcharge],
-                  ['Total de la venta', sale.total], ['Cobrado', sale.paid], ['Pendiente', sale.balance],
+                  ['Total de la venta', sale.total], [sale.canceledAt ? 'Cobrado históricamente' : 'Cobrado', sale.paid],
+                  ...(sale.canceledAt ? [['Saldo al anular', sale.balanceAtCancellation], ['Saldo cobrable', sale.balance]]
+                    : [['Pendiente', sale.balance]]),
                 ].map(([label, amount]) => <div key={label}><dt>{label}</dt><dd className={label === 'Total de la venta' ? 'sale-accent' : ''}>{money(amount)}</dd></div>)}
               </dl>
               {sale.payments.length > 0 && <ul className="commercial-list">{sale.payments.map(payment => <li key={payment.id}>
