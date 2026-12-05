@@ -19,9 +19,9 @@ Cada fila define una tarea verificable. Las dependencias expresan requisitos de 
 | 3 · Inventario | Agregar costos, márgenes, ajustes y reposiciones. | En revisión | Catálogo | Ajustes y reposiciones quedan en el historial con motivo. Se verifica el promedio ponderado y la actualización del margen. |
 | 4 · Validaciones de formularios y datos | Verificar entradas numéricas, texto, fechas y adjuntos. Ajustar los formularios. | Completa | Flujos existentes de MyDesk | Campos obligatorios explícitos, coma decimal, centavos y stock fraccionado exactos, errores comprensibles y adjuntos validados antes de registrar. En Nuevo producto, Nombre aparece antes del SKU. |
 | 5 · Combos de productos | Crear y administrar combos y registrarlos en Ventas. | En revisión | Catálogo y aprobación de la fase 4 | Precio fijo tras guardar, disponibilidad por componentes, alerta de pérdida, validación conjunta del carrito y ticket histórico con composición. |
-| 6 · Compras y proveedores | Crear directorio y pedidos con exportación de cotización. | Pendiente | Catálogo | Se edita el pedido tipo planilla y se exporta una solicitud sin precios. |
-| 6 · Compras y proveedores | Confirmar compras y recibir mercadería parcialmente. | Pendiente | Pedidos y costos de inventario | Envío distribuido proporcionalmente. Solo la cantidad recibida actualiza stock y costo. |
-| 6 · Compras y proveedores | Integrar pago de proveedores. | Pendiente | Compras y movimientos de Caja | Se registra una compra pendiente o un pago total, sin duplicar movimientos. |
+| 6 · Compras, proveedores y traslados | Gestionar proveedores y pedidos y exportar la orden. | En revisión | Catálogo | Directorio con saldo e historial, pedidos editables antes de la recepción y PDF sin precios. |
+| 6 · Compras, proveedores y traslados | Recibir mercadería y pagar pedidos y envíos. | En revisión | Inventario y Caja | La recepción actualiza solo las unidades recibidas y distribuye el envío. Los pagos completos, las cancelaciones y los reintegros conservan su historial. |
+| 6 · Compras, proveedores y traslados | Trasladar dinero y consultar movimientos en Historial. | En revisión | Caja | Cada traslado actualiza los saldos de origen y destino en una transacción. El total disponible se conserva. |
 | 7 · Control comercial y financiero | Probar primero los módulos comerciales y documentar qué está implementado y qué falta. | Pendiente | Flujos existentes de Ventas, Deudores, Caja, Historial e Inicio | La prueba identifica los flujos operativos y los pendientes antes de planificar cambios. |
 | 7 · Control comercial y financiero | Revisar ventas, deudas, historial, arqueos y cobros. | Flujo existente | Verificación inicial de fase 7 | Se comprueban el carrito persistente, el stock, los cobros mixtos y posteriores, los comprobantes y la separación entre saldo disponible y Caja diaria. |
 | 7 · Control comercial y financiero | Revisar indicadores, alertas, gráficos, filtros y exportación. | Flujo existente | Verificación inicial de fase 7 | Se distinguen ventas devengadas y cobros. Los gráficos y el PDF respetan el período. |
@@ -31,4 +31,4 @@ Cada fila define una tarea verificable. Las dependencias expresan requisitos de 
 
 ## Próximos objetivos
 
-Revisar la gestión de combos y su integración con Ventas. La fase 6 requiere aprobación para iniciar. El carrito global flotante queda descartado y las nuevas funciones de códigos de barras quedan postergadas.
+Revisar Compras, Proveedores y los traslados de Caja. La fase 7 requiere aprobación para iniciar. El carrito global flotante queda descartado y las nuevas funciones de códigos de barras quedan postergadas.

@@ -10,7 +10,7 @@ const comboSource = `
 `
 const componentColumns = `
   i.id AS itemId, p.id AS productId, COALESCE(i.name, p.name) AS name,
-  i.value_one AS valueOne, i.value_two AS valueTwo, i.sku, i.cost_cents AS cost,
+  i.value_one AS valueOne, i.value_two AS valueTwo, i.sku, COALESCE(i.brand, p.brand) AS brand, i.cost_cents AS cost,
   i.price_cents AS price, i.stock_units AS stock, m.fractional,
   (i.deleted_at IS NOT NULL OR p.deleted_at IS NOT NULL OR c.deleted_at IS NOT NULL) AS deleted,
   (i.active AND p.active AND c.active) AS active

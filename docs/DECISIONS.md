@@ -48,6 +48,7 @@ Alcance confirmado por el usuario. El estado de implementación se registra en [
 - Ventas cobradas y cobros posteriores requieren una caja abierta. Se admite registrar deudas sin cobro con caja cerrada.
 - Cierre con arqueo, historial de sesiones y observación obligatoria ante sobrantes o faltantes. Las diferencias se registran en el cierre sin crear movimientos compensatorios ficticios. Cada movimiento se registra una sola vez.
 - La apertura, el registro de movimientos y el arqueo se confirman en modales. Los detalles de movimientos y sesiones se consultan en ventanas de lectura.
+- Los traslados internos requieren una sesión abierta. Se registran como dos movimientos vinculados, uno por cada saldo. El arqueo incorpora el movimiento físico y el saldo teórico agregado conserva el efecto neto cero. Los indicadores comerciales excluyen ambas contrapartidas.
 
 ## Combos de productos
 
@@ -59,9 +60,11 @@ Alcance confirmado por el usuario. El estado de implementación se registra en [
 
 ## Compras y proveedores
 
-- Directorio de proveedores y pedidos en interfaz tipo planilla. Búsqueda de productos existentes, cantidades editables, controles `+` y `−`, eliminación de filas y botón Terminar.
-- Solicitud de cotización en PDF sin precios. Pedido editable antes de confirmar. Costos unitarios, subtotales automáticos, envío separado y distribuido proporcionalmente.
-- Confirmación y recepciones parciales. Solo las cantidades recibidas actualizan stock y costo promedio ponderado. Compras pagadas por completo o pendientes.
+- El directorio presenta saldo pendiente de mercadería y envíos e historial por proveedor. Los pedidos congelan los datos del proveedor y las presentaciones correspondientes al momento del alta. La edición antes de la primera recepción registra una nueva versión.
+- El PDF de orden de compra incluye comercio, proveedor, número, fecha, productos, marcas, SKU, cantidades y observaciones. Omite los importes del registro financiero.
+- Recepción y pago son independientes. Los pagos de mercadería pueden ser mixtos y cubren todo el saldo adeudado. Cada envío mantiene su propia obligación. Los egresos requieren sesión abierta y fondos disponibles en el medio de origen. El efectivo también se limita al saldo del arqueo. Los medios habilitados son efectivo, transferencia y las formas que registran dinero disponible en esos saldos.
+- La recepción actualiza el stock y el costo promedio ponderado en la misma transacción. El envío se prorratea por valor exacto de la mercadería recibida. Cuando toda la mercadería es gratuita se usa la cantidad. Se distribuyen todos los centavos y se conservan los precios de venta.
+- Al editar un pedido pagado o cancelar unidades pendientes, la diferencia se convierte en saldo por pagar o reintegro pendiente. Se registra el reintegro al recibir el dinero. Con mercadería recibida, finalizar incompleto cancela únicamente las unidades pendientes.
 
 ## Dashboard
 

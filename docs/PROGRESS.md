@@ -5,14 +5,14 @@
 | Campo | Estado |
 | --- | --- |
 | Rama activa | `feat/inventario-fase-2`. |
-| Tarea aprobada | Refactorización estructural de MyDesk V1. |
-| Implementado | Módulos de frontend y backend agrupados por responsabilidad, con las entradas de Electron y Vite en sus rutas habituales. |
-| Probado | 36 pruebas, lint y build antes y después. Artefactos de Vite idénticos, esquema y datos iniciales de SQLite v15 iguales, e IPC verificado en Electron con perfiles descartables. |
-| Aprobación | Fase 4 aprobada. Fase 5 en revisión. |
-| Pendientes | Revisión visual del usuario y aprobación para iniciar la fase 6. |
-| Próxima tarea | Revisar la pestaña Combos, su editor y los tickets en la ventana habitual del comercio. |
-| Razonamiento recomendado | **LOW** para revisar los campos y las alertas en la interfaz. |
-| Último commit | `a3a0bc4` · `feat: incorporar combos y validaciones de formularios`. |
+| Tarea aprobada | Fase 6 · Compras, Proveedores y traslados internos. |
+| Implementado | Directorio, pedidos, PDF, recepciones parciales, prorrateo de envío, pagos y reintegros. Traslados internos y consulta en Historial. |
+| Probado | 41 pruebas, lint y build. Electron con perfil descartable verificó una orden PDF, la recepción parcial, el pago mixto, el reintegro, el traslado y la reapertura. |
+| Aprobación | Fase 6 en revisión. La versión auditada aún requiere correcciones antes de distribuirse. |
+| Pendientes | Corregir la conciliación de Caja y la validación de respaldos. Completar la revisión funcional y visual de la fase 6. Inicio de la fase 7 sujeto a aprobación. |
+| Próxima tarea | Validar fondos para egresos y aperturas y conservar el saldo de perfiles migrados. Repetir la conciliación con bases descartables. |
+| Razonamiento recomendado | **HIGH** por el impacto en transacciones, arqueos y saldos históricos. |
+| Último commit | `8c04d6a` · `carpetas en back y front`. |
 
 ## Módulos en revisión
 
@@ -25,6 +25,7 @@
 
 ## Verificación y continuación
 
+- La auditoría integral del 4 de diciembre registró 114 comprobaciones, 102 aprobadas y 12 fallidas. Confirmó retiros superiores al efectivo disponible, aperturas que generan faltantes ficticios al cerrar, cambios de saldo al abrir Caja en perfiles históricos y aceptación de respaldos con importes inconciliables. Los informes y la evidencia se conservaron localmente en `tmp/auditoria-mydesk-v1-2026-12-04/`.
 - Las pruebas de backend cubren las migraciones, la precisión de costos, el aislamiento de variantes, la reversión de escrituras, el stock insuficiente, la idempotencia, el arqueo, las estadísticas, la restauración y la rotación del código con límite persistente de intentos.
 - La prueba en Electron cubrió el acceso protegido, la creación de variantes, el ticket con pago mixto, la deuda con Caja cerrada, el cobro parcial, la anulación, el PDF, los comprobantes y la persistencia del carrito tras la reapertura. También se aplicó un respaldo al reiniciar y se comprobó la copia de recuperación. Los perfiles y archivos de prueba se crearon en la carpeta temporal.
 - Se revisaron capturas de las pantallas y formularios renderizados en Electron. Se midió el ancho disponible a 660 × 520, 1366 × 768 y 1920 × 1080. Los diálogos de archivo recibieron rutas temporales en las pruebas automatizadas.
@@ -44,4 +45,5 @@
 - En Electron se verificaron el alta con dos filas del mismo producto, el modal a 660 × 520, el filtro Requieren revisión y la venta por $72.000 de un combo marcado para revisión con un cobro de $30.000. Al reabrir la aplicación se conservaron la disponibilidad, la deuda y la composición histórica.
 - La refactorización reubica 74 archivos y ajusta rutas de imports y de pruebas. En desarrollo se probó el arranque con Vite desde `FRONTEND/MyDesk/`, el alta del comercio y la inicialización de Caja. Con el build local se probó una venta parcial de un combo y su persistencia tras reabrir Electron. El esquema y los datos iniciales se compararon en bases en memoria.
 - Electron también abrió una copia temporal con el `package.json`, los módulos de ejecución de `BACKEND/` y `FRONTEND/MyDesk/dist/`. El instalador de Windows queda para la fase de distribución.
+- La fase 6 verifica en SQLite el prorrateo de $20.000 en $16.000 y $4.000, el costo ponderado de $19.800, el pago mixto, el saldo de envíos y la reversión de un traslado cuando falla su segundo movimiento. La migración 16 y la restauración conservaron recepciones, pagos y sus relaciones. En Electron se comprobó también el pago del envío por separado después de reabrir el perfil descartable.
 - Para revisar visualmente, iniciar con `npm run dev -- "--user-data-dir=$perfilPrueba"`, usando una ruta temporal nueva. Repetir la apertura con el mismo perfil para comprobar persistencia. Revisar los cinco módulos a 1366 × 768, 1920 × 1080 y con una ventana reducida.

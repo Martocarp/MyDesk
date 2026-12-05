@@ -3,6 +3,7 @@ import { methods, money, timestamp } from '../utils/commercial.js'
 import { parseDecimal } from '../validators/form-values.js'
 import Modal from '../components/Modal.jsx'
 import CashCapital from '../components/CashCapital.jsx'
+import CashTransfer from '../components/CashTransfer.jsx'
 import DateFilter from '../components/DateFilter.jsx'
 import { presetPeriod } from '../utils/date-period.js'
 import usePaymentMethods from '../hooks/usePaymentMethods.js'
@@ -13,13 +14,14 @@ const concepts = [
   ['expense', 'Gasto operativo'], ['withdrawal', 'Retiro de efectivo'], ['contribution', 'Aporte de efectivo'],
   ['supplier', 'Pago a proveedor'], ['other_income', 'Otro ingreso'], ['other_expense', 'Otro egreso'],
 ]
-const conceptNames = { ...Object.fromEntries(concepts), sale_payment: 'Cobro de venta', debt_payment: 'Cobro de deuda' }
+const conceptNames = { ...Object.fromEntries(concepts), sale_payment: 'Cobro de venta', debt_payment: 'Cobro de deuda',
+  internal_transfer: 'Traslado interno', purchase_payment: 'Pago de mercadería', purchase_shipping: 'Pago de envío', supplier_refund: 'Reintegro de proveedor' }
 const methodNames = Object.fromEntries(methods)
 const dayFormatter = new Intl.DateTimeFormat('es-AR', { dateStyle: 'long' })
 const timeFormatter = new Intl.DateTimeFormat('es-AR', { timeStyle: 'short' })
 const movementTime = value => timeFormatter.format(new Date(value.replace(' ', 'T') + 'Z'))
 
-function Funds({ available, formatMoney, hidden, onToggle }) {
+function Funds({ available, formatMoney, hidden, onToggle, onTransfer }) {
   return (
     <section className="cash-funds" aria-label="Dinero disponible registrado">
       <div className="cash-hero">
@@ -38,6 +40,7 @@ function Funds({ available, formatMoney, hidden, onToggle }) {
         <div className="cash-balance"><span className="cash-icon" aria-hidden="true">▤</span>
           <div><h2>Dinero virtual</h2><strong>{formatMoney(available.virtual)}</strong></div>
         </div>
+        <button type="button" className="inventory-secondary cash-transfer" title="Trasladar dinero" aria-label="Trasladar dinero" onClick={onTransfer}>⇄</button>
         <div className="cash-balance"><span className="cash-icon" aria-hidden="true">▣</span>
           <div><h2>Dinero en efectivo</h2><strong>{formatMoney(available.physical)}</strong></div>
         </div>
@@ -97,7 +100,7 @@ function Movements({ rows, formatMoney, onDetails, onMore, busy, showDate }) {
               <td>{onDetails
                 ? <button type="button" className="cash-detail-link" onClick={() => onDetails(row)}>{conceptNames[row.concept]}</button>
                 : <>{conceptNames[row.concept]}{row.note && <small>{row.note}</small>}</>}</td>
-              <td>{row.direction === 1 ? 'Ingreso' : 'Egreso'}</td>
+              <td>{row.concept === 'internal_transfer' ? (row.direction === 1 ? 'Entrada interna' : 'Salida interna') : row.direction === 1 ? 'Ingreso' : 'Egreso'}</td>
               <td>{row.methodName ?? methodNames[row.method]}</td>
               <td className={row.direction === 1 ? 'cash-positive' : 'cash-negative'}>{formatMoney(row.amount * row.direction)}</td>
             </tr>)}
@@ -407,7 +410,8 @@ export default function Cash({ preferredPayment, period, onPeriodChange }) {
         }} />}
       </>}
       {snapshot?.initialized && <>
-        <Funds available={snapshot.available} hidden={hidden} formatMoney={formatMoney} onToggle={() => setHidden(previous => !previous)} />
+        <Funds available={snapshot.available} hidden={hidden} formatMoney={formatMoney} onToggle={() => setHidden(previous => !previous)}
+          onTransfer={() => setModal({ type: 'transfer' })} />
         <div className="commercial-panel commercial-actions">
           <DateFilter period={period} onChange={onPeriodChange} />
           {snapshot.capital && <button type="button" className="inventory-secondary" onClick={() => setModal({ type: 'capital' })}>Ver capital inicial</button>}
@@ -451,6 +455,9 @@ export default function Cash({ preferredPayment, period, onPeriodChange }) {
           setNotice(message)
           refresh()
         }} />}
+      {modal?.type === 'transfer' && <CashTransfer snapshot={snapshot} formatMoney={formatMoney} onClose={() => setModal(null)} onSaved={() => {
+        setModal(null); setNotice('Traslado interno registrado.'); refresh()
+      }} />}
       {modal?.type === 'movement' && <Modal title={conceptNames[modal.row.concept]} compact onClose={() => setModal(null)}
         subtitle={<p className="inventory-meta">{timestamp(modal.row.createdAt)}</p>}>
         <div className="inventory-dialog-body">

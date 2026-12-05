@@ -78,7 +78,8 @@
 .cash-wallet::before { inset: -10px 8% 55%; border-radius: 9px; transform: rotate(-10deg); opacity: 0.62; }
 .cash-wallet span { top: 35%; right: -8%; width: 42%; height: 40%; border-radius: 8px; box-shadow: 0 2px 6px #17243c30; }
 .cash-wallet span::after { position: absolute; left: 18%; top: 31%; height: 38%; aspect-ratio: 1; border-radius: 50%; background: var(--accent-soft); content: ''; }
-.cash-balances { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.cash-balances { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+.cash-transfer { align-self: center; min-width: 44px; font-size: 22px; line-height: 1; }
 .cash-balance {
   display: flex;
   align-items: center;

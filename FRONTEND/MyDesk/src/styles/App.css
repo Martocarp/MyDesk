@@ -166,5 +166,5 @@
 
 @media (max-height: 580px) {
   .dock { gap: 16px; padding-block: 16px; }
-  .dock-item { min-height: 54px; }
+  .dock-item { min-height: 50px; gap: 4px; padding-block: 6px; }
 }

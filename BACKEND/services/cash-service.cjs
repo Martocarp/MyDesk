@@ -19,6 +19,20 @@ function sessionSummary(cash, session) {
   return { ...session, income, expense, totals, expected, difference: session.counted === null ? null : session.counted - expected }
 }
 
+function availableFunds(cash, capital, active, latest) {
+  const { virtual: virtualNet, physicalNet, unverifiedCardIncome } = cash.availableVirtual()
+  const physical = capital ? capital.physical + physicalNet + cash.auditNet() : (active?.expected ?? latest?.counted ?? 0)
+  const virtual = virtualNet + (capital?.virtual ?? 0)
+  return { physical, virtual, total: physical + virtual, unverifiedCardIncome }
+}
+
+function requireAvailableFunds(cash, capital, session, spend) {
+  const active = sessionSummary(cash, session)
+  const funds = availableFunds(cash, capital, active)
+  if (spend.cash) validate(spend.cash <= funds.physical && spend.cash <= active.expected, 'El efectivo disponible en Caja es insuficiente.')
+  if (spend.transfer) validate(spend.transfer <= funds.virtual, 'El saldo virtual disponible es insuficiente.')
+}
+
 function localDay() {
   const now = new Date()
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -43,9 +57,6 @@ function createCashService(database, cash) {
       const day = localDay()
       const current = active ?? (latest?.closedAt >= day.start && latest.closedAt < day.end ? latest : null)
       const capital = capitalRepository.get()
-      const { virtual: virtualNet, physicalNet, unverifiedCardIncome } = cash.availableVirtual()
-      const physical = capital ? capital.physical + physicalNet + cash.auditNet() : (active?.expected ?? latest?.counted ?? 0)
-      const virtual = virtualNet + (capital?.virtual ?? 0)
       const flows = current ? cash.sessionFlows(current.id) : null
       return {
         active,
@@ -53,7 +64,7 @@ function createCashService(database, cash) {
         sessions,
         capital: capital ?? null,
         initialized: Boolean(capitalRepository.getState()?.initialized),
-        available: { physical, virtual, total: physical + virtual, unverifiedCardIncome },
+        available: availableFunds(cash, capital, active, latest),
         day: {
           date: day.date, start: day.start,
           session: current && { id: current.id, opening: current.opening, openedAt: current.openedAt,
@@ -96,6 +107,35 @@ function createCashService(database, cash) {
       const day = localDay()
       validate(input?.day === day.start, 'Cambió el día. Volvé a consultar Caja.')
       return movementPage(day, readId(input.before, undefined, 'La página no es válida.'))
+    })
+  }
+
+  function transfer(input) {
+    return resultOf(() => transaction(database, () => {
+      const key = `transfer:${operationKey(input?.operationKey)}`
+      const existing = cash.findMovement(`${key}:cash`)
+      if (existing) return existing.id
+      capitalRepository.requireReady()
+      const session = cash.getActive()
+      validate(session && session.id === input.sessionId, 'Abrí Caja o actualizá la sesión antes de trasladar dinero.')
+      const from = input.from
+      validate(from === 'cash' || from === 'transfer', 'Elegí un origen válido.')
+      const amount = readDecimal(input.amount, 'amount', 'el importe del traslado', 2)
+      validate(amount > 0, 'Ingresá un importe mayor a cero.')
+      requireAvailableFunds(cash, capitalRepository.get(), session, { [from]: amount })
+      const note = from === 'cash' ? 'Efectivo a transferencia' : 'Transferencia a efectivo'
+      const entries = ['cash', 'transfer'].map(method => cash.recordMovement({ sessionId: session.id, method,
+        direction: method === from ? -1 : 1, concept: 'internal_transfer', amount, note, sourceKey: `${key}:${method}` }))
+      return entries[0]
+    }))
+  }
+
+  function listTransfers(input) {
+    return resultOf(() => {
+      const { start, end } = localPeriod(input)
+      const before = readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, 'La página no es válida.')
+      const rows = cash.transfers(start, end, before)
+      return { rows: rows.slice(0, 60), hasMore: rows.length > 60 }
     })
   }
 
@@ -159,7 +199,7 @@ function createCashService(database, cash) {
     return resultOf(() => cash.listSessions(readId(before, undefined, 'La página no es válida.')))
   }
 
-  return { getCash, initializeCapital, getDayMovements, getPeriod, openCash, addMovement, closeCash, getSession, listSessions }
+  return { getCash, initializeCapital, getDayMovements, getPeriod, openCash, addMovement, closeCash, getSession, listSessions, transfer, listTransfers }
 }
 
-module.exports = { createCashService }
+module.exports = { createCashService, requireAvailableFunds }

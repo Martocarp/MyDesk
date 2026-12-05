@@ -41,11 +41,14 @@ function createCashRepository(database) {
     SELECT
       COALESCE(SUM(CASE WHEN direction = 1 AND concept = 'sale_payment' THEN amount_cents END), 0) AS sales,
       COALESCE(SUM(CASE WHEN direction = 1 AND concept = 'debt_payment' THEN amount_cents END), 0) AS debtPayments,
-      COALESCE(SUM(CASE WHEN direction = 1 AND concept NOT IN ('sale_payment', 'debt_payment') THEN amount_cents END), 0) AS otherIncome,
-      COALESCE(SUM(CASE WHEN direction = -1 THEN amount_cents END), 0) AS expenses
+      COALESCE(SUM(CASE WHEN direction = 1 AND concept NOT IN ('sale_payment', 'debt_payment', 'internal_transfer') THEN amount_cents END), 0) AS otherIncome,
+      COALESCE(SUM(CASE WHEN direction = -1 AND concept <> 'internal_transfer' THEN amount_cents END), 0) AS expenses
     FROM cash_movements`
   const sessionFlows = database.prepare(flows + ' WHERE session_id = ?')
   const periodFlows = database.prepare(flows + ' WHERE created_at >= ? AND created_at < ?')
+  const transfers = database.prepare(`SELECT ${movementColumns} FROM cash_movements
+    WHERE concept = 'internal_transfer' AND method = 'cash' AND created_at >= ? AND created_at < ? AND id < ?
+    ORDER BY id DESC LIMIT 61`)
   return {
     getActive: () => active.get(),
     getSession: (id) => sessionById.get(id),
@@ -57,6 +60,7 @@ function createCashRepository(database) {
     periodSessions: (start, end, before) => periodSessions.all(end, start, before),
     periodFlows: (start, end) => periodFlows.get(start, end),
     sessionFlows: (id) => sessionFlows.get(id),
+    transfers: (start, end, before) => transfers.all(start, end, before),
     close: (id, expected, counted, note) => close.get(expected, counted, note, id),
     open: (amount) => opening.get(amount),
     totals: (id) => byMethod.all(id),

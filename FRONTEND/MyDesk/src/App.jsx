@@ -6,6 +6,7 @@ import InventoryNewProduct from './pages/InventoryNewProduct.jsx'
 import Settings from './pages/Settings.jsx'
 import Cash from './pages/Cash.jsx'
 import Sales from './pages/Sales.jsx'
+import Purchases from './pages/Purchases.jsx'
 import History from './pages/History.jsx'
 import { presetPeriod } from './utils/date-period.js'
 import './styles/App.css'
@@ -67,6 +68,10 @@ function Workspace({ business, onUpdateBusiness, onSignOut }) {
             <span className="sales-icon" aria-hidden="true" />
             Ventas
           </button>
+          <button type="button" className="dock-item" aria-current={page === 'purchases' ? 'page' : undefined} onClick={() => setPage('purchases')}>
+            <span className="settings-icon" aria-hidden="true">⇣</span>
+            Compras
+          </button>
           <button type="button" className="dock-item" aria-current={page === 'history' ? 'page' : undefined}
             onClick={() => openHistory()}>
             <span className="settings-icon" aria-hidden="true">◷</span>
@@ -97,6 +102,7 @@ function Workspace({ business, onUpdateBusiness, onSignOut }) {
         {page === 'new-product' && <InventoryNewProduct categoryId={newProductCategory} onInventory={() => setPage('inventory')} />}
         {page === 'cash' && <Cash preferredPayment={business.preferredPayment} period={periods.cash} onPeriodChange={period => setPeriod('cash', period)} />}
         {page === 'sales' && <Sales businessName={business.name} preferredPayment={business.preferredPayment} onSaleConfirmed={openHistory} />}
+        {page === 'purchases' && <Purchases />}
         {page === 'history' && <History key={historySale} saleId={historySale} businessName={business.name} preferredPayment={business.preferredPayment}
           period={periods.history} onPeriodChange={period => setPeriod('history', period)} />}
         {page === 'settings' && <Settings business={business} onUpdate={onUpdateBusiness} onSignOut={onSignOut}

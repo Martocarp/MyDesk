@@ -10,6 +10,7 @@ const { registerSalesIpc } = require('./ipc/sales-ipc.cjs')
 const { createPaymentMethods } = require('./services/payment-methods.cjs')
 const { registerDashboardIpc } = require('./ipc/dashboard-ipc.cjs')
 const { registerBackupsIpc } = require('./ipc/backups-ipc.cjs')
+const { registerPurchasesIpc } = require('./ipc/purchases-ipc.cjs')
 const { applyRestore } = require('./services/backups.cjs')
 
 const appUrl = 'mydesk://app/'
@@ -167,6 +168,7 @@ app.whenReady().then(async () => {
   registerInventoryIpc(database, assertAccess)
   registerCashIpc(database, assertAccess)
   registerSalesIpc(database, assertAccess)
+  registerPurchasesIpc(database, assertAccess)
   const paymentMethods = createPaymentMethods(database)
   for (const [action, handler] of Object.entries({ list: paymentMethods.list, save: paymentMethods.save, status: paymentMethods.setStatus })) {
     ipcMain.handle(`payment-methods:${action}`, (event, input) => {

@@ -18,7 +18,8 @@ function createDashboardRepository(database) {
   `)
   const income = database.prepare(`
     SELECT date(created_at, 'localtime') AS day, SUM(amount_cents) AS amount
-    FROM cash_movements WHERE created_at >= ? AND created_at < ? AND direction = 1 GROUP BY day ORDER BY day
+    FROM cash_movements WHERE created_at >= ? AND created_at < ? AND direction = 1
+      AND concept <> 'internal_transfer' GROUP BY day ORDER BY day
   `)
   const debts = database.prepare(`
     SELECT s.id, s.debtor, s.created_at AS createdAt, s.total_cents - COALESCE(SUM(${creditedPayment}), 0) AS balance
