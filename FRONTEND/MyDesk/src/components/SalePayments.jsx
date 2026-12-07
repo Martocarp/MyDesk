@@ -1,3 +1,5 @@
+import { paymentLabel } from '../i18n/labels.js'
+import { t, message, useLanguage, display, responseMessage, plural } from '../i18n/language.js'
 import { useRef, useState } from 'react'
 import { decimalInput, money, percent } from '../utils/commercial.js'
 import usePaymentMethods from '../hooks/usePaymentMethods.js'
@@ -10,6 +12,7 @@ function paymentRow(amount, method) {
 }
 
 export default function SalePayments({ checkout, debt, cashOpen, sessionId, preferredPayment = 'cash', onSubmit, onClose, inline = false }) {
+  useLanguage()
   const { rows, loadError, reload } = usePaymentMethods()
   const operationKey = useRef(null)
   const [type, setType] = useState(debt || !cashOpen ? 'debt' : 'ticket')
@@ -49,11 +52,11 @@ export default function SalePayments({ checkout, debt, cashOpen, sessionId, pref
     if (busy || (cashOpen && (!rows || loadError))) return
     const debtor = new FormData(event.currentTarget).get('debtor')?.trim()
     if (!debt && type === 'debt' && !debtor) {
-      setError('Completá el nombre del deudor.')
+      setError(message('salepayments.enter_the_debtor_s_name'))
       return
     }
     if (!validAmounts) {
-      setError('Ingresá importes de pago mayores a cero, con hasta dos decimales y dentro del máximo permitido.')
+      setError(message('salepayments.enter_payment_amounts_greater_than_zero_with_up_to_two_decimal_places_and_w'))
       return
     }
     setBusy(true)
@@ -70,97 +73,89 @@ export default function SalePayments({ checkout, debt, cashOpen, sessionId, pref
         ? await window.mydesk.payDebt({ ...input, saleId: debt.id })
         : await window.mydesk.checkout({ ...input, documents, type, debtor, revision: checkout.revision, expectedTotal: total })
       if (result.ok) onSubmit(result.data)
-      else setError(result.message)
+      else setError(responseMessage(result))
     } catch (error) {
-      setError(error.message.startsWith('Elegí') ? error.message : 'No se pudo confirmar la operación. Volvé a intentar desde este formulario.')
+      setError(error.messageI18n ?? message('salepayments.could_not_confirm_the_operation_try_again_from_this_form'))
     } finally {
       setBusy(false)
     }
   }
 
-  const title = debt ? 'Cobrar deuda' : 'Confirmar venta'
-  const subtitle = <p className="inventory-meta">{debt ? 'Saldo base' : 'Importe base de la venta'} · {money(total)}</p>
+  const title = debt ? t('saledetail.collect_debt') : t('salepayments.confirm_sale')
+  const subtitle = <p className="inventory-meta">{debt ? t('salepayments.base_balance') : t('salepayments.base_sale_amount')} · {money(total)}</p>
   const paymentTotal = (
     <div className="ticket-payment-total">
-      <span>Total a cobrar</span><strong className="sale-accent">{validAmounts ? money(paid + surcharge) : '—'}</strong>
-      {validAmounts && <small>{paid > total ? 'Los pagos superan el importe base' : paid === total ? 'Pago completo' : paid > 0 ? 'Pago parcial' : 'Pendiente de cobro'}</small>}
-      {validAmounts && paid < total && <small>Saldo pendiente · {money(total - paid)}</small>}
+      <span>{t('salepayments.total_to_collect')}</span><strong className="sale-accent">{validAmounts ? money(paid + surcharge) : '—'}</strong>
+      {validAmounts && <small>{paid > total ? t('salepayments.payments_exceed_the_base_amount') : paid === total ? t('salepayments.full_payment') : paid > 0 ? t('salepayments.partial_payment') : t('salepayments.payment_pending')}</small>}
+      {validAmounts && paid < total && <small>{t('salepayments.outstanding_balance') + ' '}{money(total - paid)}</small>}
     </div>
   )
-  const feedback = error && <p className="inventory-error" role="alert">{error}</p>
+  const feedback = error && <p className="inventory-error" role="alert">{display(error)}</p>
   const form = (requestClose, markChanged) => <form onSubmit={submit} aria-busy={busy}>
         <div className="inventory-dialog-body">
           <fieldset disabled={busy} className="inventory-fields">
             {!debt && (
-              <label className="inventory-field">
-                Tipo de venta
-                <select value={type} onChange={(event) => changeType(event.target.value)}>
-                  <option value="ticket" disabled={!cashOpen}>Ticket cobrado</option>
-                  <option value="debt">Venta a cuenta</option>
+              <label className="inventory-field">{t('salepayments.sale_type')}<select value={type} onChange={(event) => changeType(event.target.value)}>
+                  <option value="ticket" disabled={!cashOpen}>{t('salepayments.paid_receipt')}</option>
+                  <option value="debt">{t('salepayments.sale_on_account')}</option>
                 </select>
               </label>
             )}
             {!debt && (
-              <label className="inventory-field">{type === 'debt' ? 'Nombre del deudor' : 'Cliente (opcional)'}
-                <input name="debtor" maxLength={120} placeholder="Ingresá el nombre" required={type === 'debt'} />
+              <label className="inventory-field">{type === 'debt' ? t('salepayments.debtor_name') : t('salepayments.customer_optional')}
+                <input name="debtor" maxLength={120} placeholder={t('common.enter_the_name')} required={type === 'debt'} />
               </label>
             )}
-            {!cashOpen && <p className="commercial-muted inventory-field-wide">Caja está cerrada. Podés registrar una venta a cuenta sin cobro inicial.</p>}
-            {cashOpen && !rows && !loadError && <p role="status">Cargando formas de pago…</p>}
-            {cashOpen && loadError && <p role="alert" className="inventory-error">No se pudieron cargar las formas de pago. <button
-              type="button" className="inventory-quiet" onClick={reload}>Volver a intentar</button></p>}
+            {!cashOpen && <p className="commercial-muted inventory-field-wide">{t('salepayments.cash_is_closed_you_can_record_a_sale_on_account_without_an_initial_payment')}</p>}
+            {cashOpen && !rows && !loadError && <p role="status">{t('common.loading_payment_methods')}</p>}
+            {cashOpen && loadError && <p role="alert" className="inventory-error">{t('common.could_not_load_payment_methods') + ' '}<button
+              type="button" className="inventory-quiet" onClick={reload}>{t('common.try_again')}</button></p>}
             {cashOpen && rows && (
               <div className="inventory-field-wide">
                 {priced.map((payment, index) => (
                   <fieldset key={payment.id} className="inventory-fields inventory-variant">
-                    <legend>Pago {index + 1}</legend>
-                    <label className="inventory-field">
-                      Forma de pago
-                      <select value={payment.method?.id} onChange={event => changeRow(payment.id, { method: event.target.value })}>
-                        {methods.map(method => <option value={method.id} key={method.id}>{method.name}</option>)}
+                    <legend>{t('common.payment') + ' '}{index + 1}</legend>
+                    <label className="inventory-field">{t('common.payment_method')}<select value={payment.method?.id} onChange={event => changeRow(payment.id, { method: event.target.value })}>
+                        {methods.map(method => <option value={method.id} key={method.id}>{paymentLabel(method)}</option>)}
                       </select>
                     </label>
-                    <label className="inventory-field">
-                      Importe base (ARS)
-                      <input value={payment.amount} onChange={event => changeRow(payment.id, { amount: event.target.value })}
+                    <label className="inventory-field">{t('salepayments.base_amount_ars')}<input value={payment.amount} onChange={event => changeRow(payment.id, { amount: event.target.value })}
                         inputMode="decimal" maxLength={13} placeholder="0,00" required />
                     </label>
-                    <p className="commercial-muted inventory-field-wide">
-                      Recargo {percent(payment.method?.rate ?? 0)}{payment.surcharge !== null && ` · ${money(payment.surcharge)} · A cobrar ${money(payment.base + payment.surcharge)}`}
+                    <p className="commercial-muted inventory-field-wide">{t('salepayments.surcharge') + ' '}{percent(payment.method?.rate ?? 0)}{payment.surcharge !== null && t('salepayments.v1_to_collect_v2', { v1: money(payment.surcharge), v2: money(payment.base + payment.surcharge) })}
                     </p>
                     <details className="sale-extras inventory-field-wide">
-                      <summary>Comprobante del pago{payment.file && ' · Seleccionado'}</summary>
-                      <label className="inventory-field">PDF o imagen
-                        <input type="file" accept={fileTypes} onChange={event => changeRow(payment.id, { file: event.target.files[0] })} />
+                      <summary>{t('salepayments.payment_receipt')}{payment.file && t('salepayments.selected')}</summary>
+                      <label className="inventory-field">{t('salepayments.pdf_or_image')}<input type="file" accept={fileTypes} onChange={event => changeRow(payment.id, { file: event.target.files[0] })} />
                       </label>
                     </details>
                     <button type="button" className="inventory-quiet" onClick={() => {
                       markChanged()
                       setPayments(previous => previous.filter(row => row.id !== payment.id))
-                    }}>Quitar pago</button>
+                    }}>{t('purchasepayments.remove_payment')}</button>
                   </fieldset>
                 ))}
                 <button type="button" className="inventory-secondary" disabled={payments.length >= 10} onClick={() => {
                   markChanged()
                   setPayments(previous => [...previous, paymentRow(validAmounts && paid < total ? decimalInput((total - paid) / 100) : '', preferredPayment)])
-                }}>Agregar pago</button>
-                {validAmounts && <p className="commercial-muted">Base de los pagos {money(paid)} · Recargo total {money(surcharge)}</p>}
+                }}>{t('purchasepayments.add_payment')}</button>
+                {validAmounts && <p className="commercial-muted">{t('salepayments.base_payment_amounts') + ' '}{money(paid)}{' ' + t('salepayments.total_surcharge') + ' '}{money(surcharge)}</p>}
               </div>
             )}
           </fieldset>
           {!debt && <details className="sale-extras">
-            <summary>Documentos de la venta{files.length > 0 && ` · ${files.length} seleccionados`}</summary>
-            <label className="inventory-field">PDF o imágenes <input type="file" accept={fileTypes} multiple disabled={busy}
+            <summary>{t('salepayments.sale_documents')}{files.length > 0 && plural('salepayments.selected_count', files.length)}</summary>
+            <label className="inventory-field">{t('saledetail.pdf_or_images') + ' '}<input type="file" accept={fileTypes} multiple disabled={busy}
               onChange={event => setFiles([...event.target.files])} /></label>
           </details>}
-          {!inline && <>{paymentTotal}{feedback}</>}
+          {!inline && <>{paymentTotal}{display(feedback)}</>}
         </div>
         <footer className="inventory-dialog-footer">
-          {inline && <>{paymentTotal}{feedback}</>}
+          {inline && <>{paymentTotal}{display(feedback)}</>}
           <div className="commercial-actions ticket-payment-buttons">
-            <button type="button" className="inventory-secondary" onClick={requestClose} disabled={busy}>{inline ? 'Volver al carrito' : 'Cancelar'}</button>
+            <button type="button" className="inventory-secondary" onClick={requestClose} disabled={busy}>{inline ? t('salepayments.back_to_cart') : t('common.cancel')}</button>
             <button type="submit" className="primary-button" disabled={busy || (cashOpen && (!rows || loadError))}>
-              {busy ? 'Confirmando…' : (debt ? 'Registrar cobro' : 'Confirmar venta')}
+              {busy ? t('salepayments.confirming') : (debt ? t('salepayments.record_payment') : t('salepayments.confirm_sale'))}
             </button>
           </div>
         </footer>

@@ -1,9 +1,9 @@
-const { ipcMain } = require('electron')
+const { handleIpc } = require('../utils/i18n.cjs')
 const { createInventoryRepository } = require('../repositories/inventory-repository.cjs')
 const { createInventoryService } = require('../services/inventory-service.cjs')
 const { createCombosService } = require('../services/combos-service.cjs')
 
-function registerInventoryIpc(database, assertInventoryAccess) {
+function registerInventoryIpc(ipc, database, assertInventoryAccess) {
   const repository = createInventoryRepository(database)
   const inventory = createInventoryService(repository)
   const combos = createCombosService(database, repository)
@@ -27,7 +27,7 @@ function registerInventoryIpc(database, assertInventoryAccess) {
   }
 
   for (const [channel, action] of Object.entries(handlers)) {
-    ipcMain.handle(channel, (event, input) => {
+    handleIpc(ipc, channel, (event, input) => {
       assertInventoryAccess(event)
       return action(input)
     })

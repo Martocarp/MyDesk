@@ -1,4 +1,6 @@
+const { text, handleIpc, language, readLanguage, saveLanguage, localizedError, describe } = require('./utils/i18n.cjs')
 const { mkdirSync } = require('node:fs')
+const { randomUUID } = require('node:crypto')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { app, BrowserWindow, dialog, ipcMain, net, protocol, session } = require('electron')
@@ -12,6 +14,8 @@ const { registerDashboardIpc } = require('./ipc/dashboard-ipc.cjs')
 const { registerBackupsIpc } = require('./ipc/backups-ipc.cjs')
 const { registerPurchasesIpc } = require('./ipc/purchases-ipc.cjs')
 const { applyRestore } = require('./services/backups.cjs')
+const { createBusinessReset } = require('./services/business-reset.cjs')
+const { createBusinessIpcScope } = require('./ipc/business-ipc-scope.cjs')
 const { ValidationError } = require('./validators/validation.cjs')
 
 const appUrl = 'mydesk://app/'
@@ -59,7 +63,7 @@ function getRendererUrl() {
   const url = new URL(process.env.MYDESK_DEV_URL)
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' ||
       url.pathname !== '/' || url.username || url.password || url.search || url.hash) {
-    throw new Error('La URL de desarrollo debe apuntar al servidor Vite local.')
+    throw new Error(text('main.the_development_url_must_point_to_the_local_vite_server'))
   }
   return url.href
 }
@@ -88,7 +92,7 @@ function showStartupError(message, error) {
   if (exiting) return
   exiting = true
   console.error(message, error)
-  dialog.showErrorBox('MyDesk', message)
+  dialog.showErrorBox('MyDesk', localizedError(message))
   app.exit(1)
 }
 
@@ -126,10 +130,10 @@ async function openMainWindow(rendererUrl, revokeAccess) {
   })
   contents.on('did-navigate', revokeAccess)
   contents.on('preload-error', (_event, _preload, error) => {
-    showStartupError('No se pudo inicializar la conexión interna de MyDesk.', error)
+    showStartupError(text('main.could_not_initialize_mydesk_s_internal_connection'), error)
   })
   contents.on('render-process-gone', (_event, details) => {
-    showStartupError('La interfaz de MyDesk se cerró inesperadamente. Volvé a abrir la aplicación.', details)
+    showStartupError(text('main.the_mydesk_interface_closed_unexpectedly_reopen_the_application'), details)
   })
 
   await window.loadURL(rendererUrl)
@@ -138,6 +142,8 @@ async function openMainWindow(rendererUrl, revokeAccess) {
 
 app.whenReady().then(async () => {
   if (profileError) throw profileError
+  const profile = app.getPath('userData')
+  readLanguage(profile)
   const rendererUrl = getRendererUrl()
   if (rendererUrl === appUrl) serveFrontend()
 
@@ -147,55 +153,131 @@ app.whenReady().then(async () => {
   function assertTrustedSender(event) {
     if (!mainWindow || event.sender !== mainWindow.webContents ||
         event.senderFrame !== event.sender.mainFrame || event.senderFrame?.url !== rendererUrl) {
-      throw new Error('Origen IPC no autorizado.')
+      throw new Error(text('main.unauthorized_ipc_origin'))
     }
   }
 
-  const profile = app.getPath('userData')
-  const filename = path.join(profile, 'mydesk.sqlite')
-  try {
-    applyRestore(filename)
-  } catch (error) {
-    console.error('No se pudo restaurar el respaldo de MyDesk.', error)
-    const reason = error instanceof ValidationError ? error.message + ' ' : ''
-    dialog.showErrorBox('MyDesk', reason + 'No se pudo aplicar el respaldo. MyDesk abrirá con los datos anteriores.')
+  mkdirSync(profile, { recursive: true })
+  const reset = createBusinessReset(profile)
+  const { filename } = reset
+  if (!reset.pendingReset()) describe(() => {
+    try {
+      applyRestore(filename)
+    } catch (error) {
+      console.error(text('main.could_not_restore_the_mydesk_backup'), error)
+      const reason = error instanceof ValidationError ? localizedError(error.message) + ' ' : ''
+      dialog.showErrorBox('MyDesk', reason + localizedError(text('main.could_not_apply_the_backup_mydesk_will_open_with_the_previous_data')))
+    }
+  })
+  function startBusiness(database) {
+    const ipc = createBusinessIpcScope(ipcMain)
+    const access = registerAccessIpc(ipc, database, assertTrustedSender)
+    function assertAccess(event) {
+      assertTrustedSender(event)
+      access.assertAuthenticated()
+    }
+    registerInventoryIpc(ipc, database, assertAccess)
+    registerCashIpc(ipc, database, assertAccess)
+    registerSalesIpc(ipc, database, assertAccess, access.accessVersion)
+    registerPurchasesIpc(ipc, database, assertAccess)
+    const paymentMethods = createPaymentMethods(database)
+    for (const [action, handler] of Object.entries({ list: paymentMethods.list, save: paymentMethods.save, status: paymentMethods.setStatus })) {
+      handleIpc(ipc, `payment-methods:${action}`, (event, input) => {
+        assertAccess(event)
+        return handler(input)
+      })
+    }
+    const stopDashboard = registerDashboardIpc(ipc, filename, assertAccess)
+    const stopBackups = registerBackupsIpc(ipc, database, assertAccess, profile, path.join(__dirname, '..'))
+    return { access, ipc, database, stopDashboard, stopBackups }
   }
-  const database = openDatabase(filename)
-  app.once('will-quit', () => database.close())
-  const { assertAuthenticated, revokeAccess, accessVersion } = registerAccessIpc(database, assertTrustedSender)
-  function assertAccess(event) {
-    assertTrustedSender(event)
-    assertAuthenticated()
-  }
-  registerInventoryIpc(database, assertAccess)
-  registerCashIpc(database, assertAccess)
-  registerSalesIpc(database, assertAccess, accessVersion)
-  registerPurchasesIpc(database, assertAccess)
-  const paymentMethods = createPaymentMethods(database)
-  for (const [action, handler] of Object.entries({ list: paymentMethods.list, save: paymentMethods.save, status: paymentMethods.setStatus })) {
-    ipcMain.handle(`payment-methods:${action}`, (event, input) => {
-      assertAccess(event)
-      return handler(input)
-    })
-  }
-  registerDashboardIpc(filename, assertAccess)
-  registerBackupsIpc(database, assertAccess, profile, path.join(__dirname, '..'))
+  let business
+  if (reset.pendingReset()) {
+    try { business = startBusiness(reset.finish()) }
+    catch (error) { showStartupError(text('reset.restart_required'), error); return }
+  } else business = startBusiness(openDatabase(filename))
+  let confirmation
+  let resetting = false
+  const failure = (key, extra) => ({ ok: false, message: text(key), ...extra })
+  app.once('will-quit', () => {
+    business?.stopBackups()
+    void business?.stopDashboard()
+    business?.database.close()
+  })
 
-  ipcMain.handle('app:get-info', (event) => {
+  function assertResetAccess(event) {
+    assertTrustedSender(event)
+    if (resetting) return false
+    business.access.assertAuthenticated()
+    return true
+  }
+  handleIpc(ipcMain, 'business:prepare-reset', (event, acknowledged) => {
+    if (!assertResetAccess(event)) return failure('reset.processing')
+    if (acknowledged !== true) return failure('reset.required')
+    confirmation = { token: randomUUID(), version: business.access.accessVersion() }
+    return { ok: true, token: confirmation.token }
+  })
+  handleIpc(ipcMain, 'business:cancel-reset', (event, token) => {
+    if (!assertResetAccess(event)) return failure('reset.processing')
+    if (confirmation?.token === token) confirmation = undefined
+    return { ok: true }
+  })
+  handleIpc(ipcMain, 'business:reset', async (event, input) => {
+    if (!assertResetAccess(event)) return failure('reset.processing')
+    const proof = confirmation
+    const accepted = () => proof && confirmation === proof && proof.token === input?.token &&
+      proof.version === business.access.accessVersion() && input.word === (language() === 'en' ? 'DELETE' : 'ELIMINAR')
+    if (!accepted()) return failure('reset.required')
+    const verified = await business.access.reauthenticate(input.password)
+    if (!verified.ok) return verified
+    if (resetting || !accepted() || mainWindow?.isDestroyed()) return failure('reset.required')
+    try {
+      reset.begin()
+    } catch {
+      return failure('reset.start_failed')
+    }
+
+    resetting = true
+    confirmation = undefined
+    const previous = business
+    try {
+      previous.stopBackups()
+      await previous.ipc.stop()
+      await previous.stopDashboard()
+      previous.access.revokeAccess()
+      previous.database.close()
+      business = null
+      business = startBusiness(reset.finish())
+      resetting = false
+      return { ok: true }
+    } catch {
+      return failure('reset.restart_required', { restart: true })
+    }
+  })
+
+  handleIpc(ipcMain, 'app:get-info', (event) => {
     assertTrustedSender(event)
     return { version: app.getVersion() }
   })
+  handleIpc(ipcMain, 'app:get-language', (event) => {
+    assertTrustedSender(event)
+    return language()
+  })
+  handleIpc(ipcMain, 'app:set-language', (event, value) => {
+    assertTrustedSender(event)
+    return saveLanguage(value)
+  })
 
   try {
-    await openMainWindow(rendererUrl, revokeAccess)
+    await openMainWindow(rendererUrl, () => business?.access.revokeAccess())
   } catch (error) {
     const message = rendererUrl === appUrl
-      ? 'No se pudo cargar la interfaz de MyDesk. Desde el proyecto, ejecutá npm run build y volvé a abrirla.'
-      : 'No se pudo cargar la interfaz desde Vite. Revisá la terminal y volvé a ejecutar npm run dev.'
+      ? text('main.could_not_load_the_mydesk_interface_run_npm_run_build_from_the_project_and_')
+      : text('main.could_not_load_the_interface_from_vite_check_the_terminal_and_run_npm_run_d')
     showStartupError(message, error)
   }
 }).catch((error) => {
-  showStartupError('No se pudo iniciar MyDesk. Revisá la terminal para ver el detalle.', error)
+  showStartupError(text('main.could_not_start_mydesk_check_the_terminal_for_details'), error)
 })
 
 app.on('window-all-closed', () => app.quit())

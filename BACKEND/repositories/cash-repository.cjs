@@ -5,7 +5,8 @@ const sessionColumns = `
   expected_cents AS expected, counted_cents AS counted, closing_note AS closingNote
 `
 const movementColumns = `
-  id, method, payment_method_name AS methodName, direction, concept, amount_cents AS amount, note, created_at AS createdAt
+  id, method, payment_method_id AS methodId, payment_method_name AS methodName, direction, concept,
+  amount_cents AS amount, note, created_at AS createdAt
 `
 
 function createCashRepository(database) {

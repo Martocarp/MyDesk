@@ -1,9 +1,10 @@
+const { text } = require('../utils/i18n.cjs')
 const { hashSecret, matchesSecret, issueRecoveryCode } = require('./access-hash.cjs')
 
 const resetAttempts = 'recovery_failures = 0, recovery_retry_after = 0'
 const failure = (message) => ({ ok: false, message })
-const waitMessage = 'Demasiados intentos. Esperá unos minutos antes de volver a intentar.'
-const invalidGrant = 'Volvé a verificar el código para continuar.'
+const waitMessage = text('access_recovery.too_many_attempts_wait_a_few_minutes_before_trying_again')
+const invalidGrant = text('access_recovery.verify_the_code_again_to_continue')
 const duration = 5 * 60 * 1000
 
 function createRecovery(database, now = Date.now) {
@@ -40,14 +41,14 @@ function createRecovery(database, now = Date.now) {
     const saved = read.get()
     if (saved?.recovery_retry_after > now()) return failure(waitMessage)
     if (typeof code !== 'string' || code.length !== 8 || !/^[A-Za-z0-9]{8}$/.test(code)) {
-      return failure('Ingresá los 8 caracteres alfanuméricos del código.')
+      return failure(text('access_recovery.enter_the_8_alphanumeric_characters_of_the_code'))
     }
-    if (!saved?.recovery_hash) return failure('El código es incorrecto o este comercio todavía no tiene uno configurado.')
+    if (!saved?.recovery_hash) return failure(text('access_recovery.the_code_is_incorrect_or_this_business_does_not_have_one_configured_yet'))
     const passwordHash = credentials.get().password_hash
     const valid = await matchesSecret(code, saved.recovery_salt, saved.recovery_hash)
     if (!valid) {
       const result = recordFailure.get(now() + duration, saved.recovery_hash)
-      return failure(result?.recovery_retry_after ? waitMessage : 'El código de recuperación es incorrecto.')
+      return failure(result?.recovery_retry_after ? waitMessage : text('access_recovery.incorrect_recovery_code'))
     }
     if (!current()) return failure(invalidGrant)
     grant = { code, passwordHash, hash: saved.recovery_hash, expires: now() + duration }
@@ -76,9 +77,9 @@ function createRecovery(database, now = Date.now) {
     const saved = read.get()
     if (!saved?.recovery_pending) return { ok: true }
     const nextCode = await issueRecoveryCode()
-    if (!current()) return failure('Volvé a ingresar para continuar.')
+    if (!current()) return failure(text('access.sign_in_again_to_continue'))
     const { changes } = enroll.run(nextCode.salt, nextCode.hash, passwordHash, saved.recovery_hash)
-    return changes ? { ok: true, nextCode } : failure('Volvé a ingresar para continuar.')
+    return changes ? { ok: true, nextCode } : failure(text('access.sign_in_again_to_continue'))
   }
 
   return {

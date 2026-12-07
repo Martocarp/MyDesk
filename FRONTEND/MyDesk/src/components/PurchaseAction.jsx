@@ -1,3 +1,4 @@
+import { t, message, useLanguage, display, responseMessage } from '../i18n/language.js'
 import { useRef, useState } from 'react'
 import Modal from './Modal.jsx'
 import PurchasePayments from './PurchasePayments.jsx'
@@ -6,6 +7,7 @@ import { purchasePayments } from '../utils/purchases.js'
 import { parseDecimal } from '../validators/form-values.js'
 
 export default function PurchaseAction({ action, onClose, onSaved }) {
+  useLanguage()
   const { kind, order, receipt } = action
   const [selected, setSelected] = useState({})
   const [shipping, setShipping] = useState('0')
@@ -14,8 +16,8 @@ export default function PurchaseAction({ action, onClose, onSaved }) {
   const [error, setError] = useState('')
   const key = useRef(null)
   const shippingCents = parseDecimal(shipping, 2)
-  const titles = { receive: 'Registrar recepción', payment: 'Registrar pago', shipping: 'Pagar el envío', refund: 'Registrar reintegro',
-    cancel: order.received ? 'Finalizar recepción incompleta' : 'Cancelar pedido' }
+  const titles = { receive: t('common.record_receipt'), payment: t('common.record_payment'), shipping: t('purchaseaction.pay_shipping'), refund: t('common.record_refund'),
+    cancel: order.received ? t('purchaseaction.finalize_incomplete_receipt') : t('purchaseaction.cancel_order') }
   const total = kind === 'refund' ? order.refund : kind === 'shipping' ? receipt.due : order.balance
 
   async function submit(event) {
@@ -34,12 +36,12 @@ export default function PurchaseAction({ action, onClose, onSaved }) {
         lines: Object.entries(selected).map(([itemId, quantity]) => ({ itemId: Number(itemId), quantity })) })
       else result = await window.mydesk.settlePurchase({ ...base, kind, receiptId: receipt?.id, payments })
       if (result.ok) onSaved(result.data)
-      else setError(result.message)
-    } catch { setError('No se pudo completar la operación. Volvé a intentar.') }
+      else setError(responseMessage(result))
+    } catch { setError(message('purchaseaction.could_not_complete_the_operation_try_again')) }
     finally { setBusy(false) }
   }
 
-  return <Modal title={titles[kind]} subtitle={<p className="inventory-meta">Pedido #{order.id} · {order.supplier.name}</p>}
+  return <Modal title={titles[kind]} subtitle={<p className="inventory-meta">{t('purchaseaction.order')}{order.id} · {order.supplier.name}</p>}
     busy={busy} onClose={onClose} warnOnChanges>
     {close => <form onSubmit={submit} aria-busy={busy}>
       <div className="inventory-dialog-body">
@@ -61,27 +63,27 @@ export default function PurchaseAction({ action, onClose, onSaved }) {
                       return next
                     })
                   }} /> <strong>{row.name}</strong></label>
-                  <span>Solicitadas {quantity(row.quantity)} · Recibidas {quantity(row.received)} · Restantes {units === null ? '—' : quantity(Math.max(0, pending - units))}</span>
-                  {marked && <label className="inventory-field">Recibidas ahora<input inputMode="decimal" value={selected[row.itemId]}
+                  <span>{t('purchaseaction.ordered') + ' '}{quantity(row.quantity)}{' ' + t('purchaseaction.received') + ' '}{quantity(row.received)}{' ' + t('purchaseaction.remaining') + ' '}{units === null ? '—' : quantity(Math.max(0, pending - units))}</span>
+                  {marked && <label className="inventory-field">{t('purchaseaction.received_now')}<input inputMode="decimal" value={selected[row.itemId]}
                     required maxLength={14} onChange={event => setSelected(previous => ({ ...previous, [row.itemId]: event.target.value }))} /></label>}
                 </div>
               })}
             </div>
-            <label className="inventory-field">Costo del envío (ARS)<input inputMode="decimal" value={shipping} placeholder="0,00" maxLength={13} required onChange={event => setShipping(event.target.value)} /></label>
-            {shippingCents > 0 && <><label className="inventory-field">Pago del envío<select value={paymentStatus} onChange={event => setPaymentStatus(event.target.value)}>
-              <option value="paid">Ya pagado</option><option value="pending">Pendiente de pago</option></select></label>
+            <label className="inventory-field">{t('purchaseaction.shipping_cost_ars')}<input inputMode="decimal" value={shipping} placeholder="0,00" maxLength={13} required onChange={event => setShipping(event.target.value)} /></label>
+            {shippingCents > 0 && <><label className="inventory-field">{t('purchaseaction.shipping_payment')}<select value={paymentStatus} onChange={event => setPaymentStatus(event.target.value)}>
+              <option value="paid">{t('purchaseaction.already_paid')}</option><option value="pending">{t('common.payment_pending')}</option></select></label>
               {paymentStatus === 'paid' && <PurchasePayments key={shippingCents} total={shippingCents} single />}</>}
           </> : kind === 'cancel' ? <>
-            <p className="inventory-field-wide">{order.received ? 'Se cancelarán las unidades pendientes. El stock ya recibido quedará registrado.' : 'Se cancelarán el pedido y su obligación pendiente.'}
-              {order.paid > 0 && ' Si queda un importe a favor, se registrará como reintegro pendiente.'}</p>
-            <label className="inventory-field inventory-field-wide">Motivo<textarea name="reason" placeholder="Escribí el motivo" maxLength={250} required autoFocus /></label>
-          </> : <><p className="inventory-field-wide">Importe pendiente · <strong>{money(total)}</strong></p>
+            <p className="inventory-field-wide">{order.received ? t('purchaseaction.outstanding_units_will_be_canceled_stock_already_received_will_remain_recor') : t('purchaseaction.the_order_and_its_outstanding_obligation_will_be_canceled')}
+              {order.paid > 0 && t('purchaseaction.any_credit_due_will_be_recorded_as_a_pending_refund')}</p>
+            <label className="inventory-field inventory-field-wide">{t('common.reason')}<textarea name="reason" placeholder={t('purchaseaction.enter_the_reason')} maxLength={250} required autoFocus /></label>
+          </> : <><p className="inventory-field-wide">{t('purchaseaction.outstanding_amount') + ' '}<strong>{money(total)}</strong></p>
             <PurchasePayments total={total} single={kind !== 'payment'} /></>}
         </fieldset>
-        {error && <p role="alert" className="inventory-error">{error}</p>}
+        {error && <p role="alert" className="inventory-error">{display(error)}</p>}
       </div>
-      <footer className="inventory-dialog-footer"><button type="button" className="inventory-secondary" disabled={busy} onClick={close}>Volver</button>
-        <button type="submit" className={kind === 'cancel' ? 'inventory-danger' : 'primary-button'} disabled={busy}>{busy ? 'Guardando…' : 'Confirmar'}</button></footer>
+      <footer className="inventory-dialog-footer"><button type="button" className="inventory-secondary" disabled={busy} onClick={close}>{t('purchaseaction.back')}</button>
+        <button type="submit" className={kind === 'cancel' ? 'inventory-danger' : 'primary-button'} disabled={busy}>{busy ? t('common.saving') : t('purchaseaction.confirm')}</button></footer>
     </form>}
   </Modal>
 }

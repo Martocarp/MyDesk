@@ -22,7 +22,9 @@ function createDashboardService(database, repository) {
       const byDay = new Map()
       const byProduct = new Map()
       const byCategory = new Map()
+      const bundleCategories = new Map()
       const byMethod = new Map()
+      const methodIds = new Map()
 
       let offset = 0
       for (const sale of sales) {
@@ -42,6 +44,7 @@ function createDashboardService(database, repository) {
           const revenue = prorated - allocated
           allocated = prorated
           add(byCategory, line.category, revenue)
+          bundleCategories.set(line.category, (bundleCategories.get(line.category) ?? true) && Boolean(line.bundle))
           const product = byProduct.get(line.productId) ?? { name: line.name, quantity: 0n, profit: 0n }
           product.quantity += BigInt(line.quantity)
           product.profit += BigInt(revenue - line.cost)
@@ -49,7 +52,9 @@ function createDashboardService(database, repository) {
         }
       }
       for (const payment of payments) {
-        add(byMethod, JSON.stringify([payment.method, payment.methodName]), payment.amount)
+        const key = JSON.stringify([payment.method, payment.methodName])
+        add(byMethod, key, payment.amount)
+        if (payment.methodId) methodIds.set(key, payment.methodId)
       }
       const total = sum(sales, 'total')
       const cost = sum(lines, 'cost')
@@ -70,12 +75,12 @@ function createDashboardService(database, repository) {
         salesByDay: [...byDay].map(([day, amount]) => ({ day, amount: compact(amount) })).sort((a, b) => a.day.localeCompare(b.day)),
         income: repository.income(start, end),
         categories: top([...byCategory].map(([name, amount]) => ({ name, amount })), 'amount')
-          .map(row => ({ ...row, amount: compact(row.amount) })),
+          .map(row => ({ ...row, amount: compact(row.amount), bundle: bundleCategories.get(row.name) })),
         bestSelling: top(byProductRows, 'quantity').map(productAmounts),
         mostProfitable: top(byProductRows, 'profit').map(productAmounts),
         methods: [...byMethod].map(([key, amount]) => {
           const [method, methodName] = JSON.parse(key)
-          return { method, methodName, amount: compact(amount) }
+          return { method, methodName, methodId: methodIds.get(key), amount: compact(amount) }
         }),
         alerts: preview ? { low: low.slice(0, 12), stale: stale.slice(0, 12), lowRotation, debts,
           counts: { low: low.length, stale: stale.length, lowRotation: lowRotation.length, debts: preview.count } }

@@ -1,9 +1,12 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
   plugins: [react()],
+  resolve: { alias: { '@mydesk/catalog': fileURLToPath(new URL('../../MyDesk-i18n/catalog.mjs', import.meta.url)) } },
   server: {
+    fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), fileURLToPath(new URL('../../MyDesk-i18n/', import.meta.url))] },
     headers: {
       'Content-Security-Policy': [
         "default-src 'self'",

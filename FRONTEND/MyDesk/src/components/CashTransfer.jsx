@@ -1,8 +1,10 @@
+import { t, message, useLanguage, display, responseMessage } from '../i18n/language.js'
 import { useRef, useState } from 'react'
 import Modal from './Modal.jsx'
 import { parseDecimal } from '../validators/form-values.js'
 
 export default function CashTransfer({ snapshot, formatMoney, onClose, onSaved }) {
+  useLanguage()
   const [from, setFrom] = useState('transfer')
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState(false)
@@ -17,38 +19,38 @@ export default function CashTransfer({ snapshot, formatMoney, onClose, onSaved }
   async function submit(event) {
     event.preventDefault()
     if (busy || !active) return
-    if (!valid) { setError('Ingresá un importe mayor a cero que no supere el saldo disponible de origen.'); return }
+    if (!valid) { setError(message('cashtransfer.enter_an_amount_greater_than_zero_that_does_not_exceed_the_available_source')); return }
     key.current ??= crypto.randomUUID()
     setBusy(true)
     setError('')
     try {
       const result = await window.mydesk.transferCash({ from, amount, sessionId: active.id, operationKey: key.current })
       if (result.ok) onSaved()
-      else setError(result.message)
-    } catch { setError('No se pudo confirmar el traslado. Volvé a intentar.') }
+      else setError(responseMessage(result))
+    } catch { setError(message('cashtransfer.could_not_confirm_the_transfer_try_again')) }
     finally { setBusy(false) }
   }
 
-  return <Modal title="Traslado interno" compact busy={busy} onClose={onClose} warnOnChanges>
+  return <Modal title={t('cashtransfer.internal_transfer')} compact busy={busy} onClose={onClose} warnOnChanges>
     {close => <form onSubmit={submit} aria-busy={busy}>
       <div className="inventory-dialog-body">
-        {!active && <p className="inventory-error" role="alert">Abrí Caja para que el traslado quede registrado en la sesión.</p>}
+        {!active && <p className="inventory-error" role="alert">{t('cashtransfer.open_cash_so_the_transfer_can_be_recorded_in_the_session')}</p>}
         <fieldset className="inventory-fields inventory-fields-single" disabled={busy || !active}>
-          <label className="inventory-field">Dirección del traslado<select value={from} onChange={event => { setFrom(event.target.value); setError('') }}>
-            <option value="transfer">Transferencia a efectivo</option><option value="cash">Efectivo a transferencia</option>
+          <label className="inventory-field">{t('cashtransfer.transfer_direction')}<select value={from} onChange={event => { setFrom(event.target.value); setError('') }}>
+            <option value="transfer">{t('cash.bank_transfer_to_cash')}</option><option value="cash">{t('cash.cash_to_bank_transfer')}</option>
           </select></label>
-          <label className="inventory-field">Importe a trasladar<input inputMode="decimal" value={amount} placeholder="0,00" maxLength={13} required
+          <label className="inventory-field">{t('cashtransfer.amount_to_transfer')}<input inputMode="decimal" value={amount} placeholder="0,00" maxLength={13} required
             onChange={event => { setAmount(event.target.value); setError('') }} /></label>
-          <p className="inventory-meta">Disponible en origen · {formatMoney(origin)}</p>
+          <p className="inventory-meta">{t('cashtransfer.available_at_source') + ' '}{formatMoney(origin)}</p>
         </fieldset>
         <dl className="commercial-grid commercial-totals">
-          {[['Virtual', available.virtual + delta], ['Efectivo', available.physical - delta], ['Total', available.total]].map(([label, value]) =>
-            <div key={label}><dt>{label} resultante</dt><dd>{formatMoney(value)}</dd></div>)}
+          {[[t('cashtransfer.virtual'), available.virtual + delta], [t('cashtransfer.cash'), available.physical - delta], [t('cashtransfer.total'), available.total]].map(([label, value]) =>
+            <div key={label}><dt>{label}{' ' + t('cashtransfer.resulting')}</dt><dd>{formatMoney(value)}</dd></div>)}
         </dl>
-        {error && <p className="inventory-error" role="alert">{error}</p>}
+        {error && <p className="inventory-error" role="alert">{display(error)}</p>}
       </div>
-      <footer className="inventory-dialog-footer"><button type="button" className="inventory-secondary" disabled={busy} onClick={close}>Cancelar</button>
-        <button type="submit" className="primary-button" disabled={busy || !active}>Confirmar traslado</button></footer>
+      <footer className="inventory-dialog-footer"><button type="button" className="inventory-secondary" disabled={busy} onClick={close}>{t('common.cancel')}</button>
+        <button type="submit" className="primary-button" disabled={busy || !active}>{t('cashtransfer.confirm_transfer')}</button></footer>
     </form>}
   </Modal>
 }

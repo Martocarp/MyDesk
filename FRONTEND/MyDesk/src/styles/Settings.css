@@ -6,8 +6,9 @@
   margin-bottom: 16px;
   padding: clamp(16px, 3vw, 24px);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #fff;
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
 }
 
 .settings-panel h2 {
@@ -36,7 +37,7 @@
 .settings-logo .business-logo { width: 70px; height: 46px; }
 .settings-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .settings-passwords { display: grid; gap: 14px; }
-.settings-success { color: #176444; font-size: 14px; }
+.settings-success { color: var(--positive); font-size: 14px; }
 .settings-actions.payment-methods-heading { justify-content: space-between; flex-wrap: wrap; margin-top: 0; }
 .payment-methods-heading h2 { margin-block: 0; }
 .payment-methods-list { display: grid; padding: 0; margin: 14px 0 0; list-style: none; }
@@ -51,3 +52,8 @@
 }
 .payment-methods-list li > div { min-width: 0; overflow-wrap: anywhere; }
 .payment-methods-list small { display: block; color: var(--muted); }
+.settings-danger { border-color: color-mix(in srgb, var(--negative) 24%, var(--line)); }
+.settings-danger h3 { margin: 0 0 6px; }
+.settings-danger > button { margin-top: 14px; }
+.business-reset-losses { columns: 2 200px; padding-inline-start: 22px; }
+.business-reset-losses li { break-inside: avoid; }

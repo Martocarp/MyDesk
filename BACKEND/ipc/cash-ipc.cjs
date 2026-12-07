@@ -1,8 +1,8 @@
-const { ipcMain } = require('electron')
+const { handleIpc } = require('../utils/i18n.cjs')
 const { createCashRepository } = require('../repositories/cash-repository.cjs')
 const { createCashService } = require('../services/cash-service.cjs')
 
-function registerCashIpc(database, assertAccess) {
+function registerCashIpc(ipc, database, assertAccess) {
   const cash = createCashService(database, createCashRepository(database))
   const handlers = {
     'cash:get': cash.getCash, 'cash:open': cash.openCash, 'cash:movement': cash.addMovement,
@@ -13,7 +13,7 @@ function registerCashIpc(database, assertAccess) {
     'cash:transfer': cash.transfer, 'cash:transfers': cash.listTransfers,
   }
   for (const [channel, action] of Object.entries(handlers)) {
-    ipcMain.handle(channel, (event, input) => {
+    handleIpc(ipc, channel, (event, input) => {
       assertAccess(event)
       return action(input)
     })

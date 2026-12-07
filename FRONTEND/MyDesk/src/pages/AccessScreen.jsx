@@ -1,25 +1,27 @@
+import { t, message, useLanguage, display, responseMessage } from '../i18n/language.js'
 import { useState } from 'react'
 import '../styles/AccessScreen.css'
 
-const themes = [
-  ['blue', 'Azul Francia'],
-  ['red', 'Rojo'],
-  ['green', 'Verde'],
-  ['violet', 'Violeta'],
-]
+const themes = () => ([
+  ['blue', t('accessscreen.french_blue')],
+  ['red', t('accessscreen.red')],
+  ['green', t('accessscreen.green')],
+  ['violet', t('accessscreen.purple')],
+])
 
 async function configurationFrom(formData) {
   const { name, category, password, confirmation, theme, logo } = Object.fromEntries(formData)
-  if (!name.trim()) return { error: 'Completá el nombre del comercio.', field: 'name' }
-  if (!category.trim()) return { error: 'Completá el rubro del comercio.', field: 'category' }
+  if (!name.trim()) return { error: message('accessscreen.enter_the_business_name'), field: 'name' }
+  if (!category.trim()) return { error: message('accessscreen.enter_the_business_type'), field: 'category' }
   if (logo.size > 2 * 1024 * 1024) {
-    return { error: 'El logo debe pesar hasta 2 MB.', field: 'logo' }
+    return { error: message('accessscreen.the_logo_must_be_no_larger_than_2_mb'), field: 'logo' }
   }
   const logoBytes = logo.name ? new Uint8Array(await logo.arrayBuffer()) : null
   return { input: { name, category, password, confirmation, theme, logo: logoBytes } }
 }
 
 export default function AccessScreen({ isSetup, initialMessage, notice, onSubmit, onForgot }) {
+  useLanguage()
   const [theme, setTheme] = useState('blue')
   const [error, setError] = useState(initialMessage)
   const [busy, setBusy] = useState(false)
@@ -38,13 +40,13 @@ export default function AccessScreen({ isSetup, initialMessage, notice, onSubmit
         ? { ok: false, message: payload.error, field: payload.field }
         : await onSubmit(payload.input)
       if (!result.ok) {
-        setError(result.message)
+        setError(responseMessage(result))
         const field = result.field && form.elements.namedItem(result.field)
         if (!isSetup && field) field.value = ''
         requestAnimationFrame(() => field?.focus?.())
       }
     } catch {
-      setError('No se pudo completar la solicitud. Volvé a intentar.')
+      setError(message('accessscreen.could_not_complete_the_request_try_again'))
     } finally {
       setBusy(false)
     }
@@ -55,54 +57,46 @@ export default function AccessScreen({ isSetup, initialMessage, notice, onSubmit
       <section className={`access-card${isSetup ? ' access-card-wide' : ''}`} aria-labelledby="access-heading">
         <header className="access-header">
           <span className="access-brand">MyDesk</span>
-          <h1 id="access-heading">{isSetup ? 'Configurá tu comercio' : 'Ingresá a MyDesk'}</h1>
-          <p>{isSetup ? 'Completá los datos del comercio y creá tu contraseña de acceso.' : 'Ingresá la contraseña del comercio para continuar.'}</p>
+          <h1 id="access-heading">{isSetup ? t('accessscreen.set_up_your_business') : t('accessscreen.sign_in_to_mydesk')}</h1>
+          <p>{isSetup ? t('accessscreen.enter_your_business_details_and_create_your_password') : t('accessscreen.enter_the_business_password_to_continue')}</p>
         </header>
 
-        {notice && <p className="access-notice" role="status">{notice}</p>}
+        {notice && <p className="access-notice" role="status">{display(notice)}</p>}
         <form onSubmit={handleSubmit} aria-busy={busy} noValidate>
           <fieldset className="access-fields" disabled={busy}>
             {isSetup && (
               <div className="field-grid">
-                <label className="access-field">
-                  Nombre del comercio
-                  <input name="name" placeholder="Ingresá el nombre del comercio" required maxLength={100} autoComplete="organization" autoFocus />
+                <label className="access-field">{t('accessscreen.business_name')}<input name="name" placeholder={t('accessscreen.enter_the_business_name_2')} required maxLength={100} autoComplete="organization" autoFocus />
                 </label>
-                <label className="access-field">
-                  Rubro del comercio
-                  <input name="category" placeholder="Ingresá el rubro" required maxLength={100} />
+                <label className="access-field">{t('accessscreen.business_type')}<input name="category" placeholder={t('accessscreen.enter_the_business_type_2')} required maxLength={100} />
                 </label>
               </div>
             )}
 
             <div className={isSetup ? 'field-grid' : undefined}>
-              <label className="access-field">
-                Contraseña de acceso
-                <input
-                  type="password" name="password" placeholder="Ingresá la contraseña" required maxLength={128}
+              <label className="access-field">{t('accessscreen.access_password')}<input
+                  type="password" name="password" placeholder={t('accessscreen.enter_the_password')} required maxLength={128}
                   minLength={isSetup ? 8 : undefined}
                   autoComplete={isSetup ? 'new-password' : 'current-password'}
                   autoFocus={!isSetup} aria-describedby={isSetup ? 'password-hint' : undefined}
                 />
-                {isSetup && <small id="password-hint">Usá al menos 8 caracteres.</small>}
+                {isSetup && <small id="password-hint">{t('accessscreen.use_at_least_8_characters')}</small>}
               </label>
               {isSetup && (
-                <label className="access-field">
-                  Confirmá la contraseña
-                  <input type="password" name="confirmation" placeholder="Repetí la contraseña" required maxLength={128} autoComplete="new-password" />
+                <label className="access-field">{t('accessscreen.confirm_the_password')}<input type="password" name="confirmation" placeholder={t('accessscreen.re_enter_the_password')} required maxLength={128} autoComplete="new-password" />
                 </label>
               )}
             </div>
             {!isSetup && (
-              <button type="button" className="access-link access-forgot" onClick={onForgot}>¿Olvidaste tu contraseña?</button>
+              <button type="button" className="access-link access-forgot" onClick={onForgot}>{t('accessscreen.forgot_your_password')}</button>
             )}
 
             {isSetup && (
               <>
                 <fieldset className="theme-picker">
-                  <legend>Color principal</legend>
+                  <legend>{t('accessscreen.primary_color')}</legend>
                   <div className="theme-options">
-                    {themes.map(([value, label]) => (
+                    {themes().map(([value, label]) => (
                       <label className="theme-option" key={value}>
                         <input type="radio" name="theme" value={value} checked={theme === value} onChange={() => setTheme(value)} />
                         <span className="theme-swatch" data-theme={value} aria-hidden="true" />
@@ -112,18 +106,18 @@ export default function AccessScreen({ isSetup, initialMessage, notice, onSubmit
                   </div>
                 </fieldset>
                 <label className="access-field">
-                  <span>Logo del comercio <small>(opcional)</small></span>
+                  <span>{t('accessscreen.business_logo') + ' '}<small>{t('accessscreen.optional')}</small></span>
                   <input type="file" name="logo" accept="image/png,image/jpeg" aria-describedby="logo-hint" />
-                  <small id="logo-hint">PNG o JPG de hasta 2 MB y 4096 píxeles por lado.</small>
+                  <small id="logo-hint">{t('accessscreen.png_or_jpg_up_to_2_mb_and_4096_pixels_per_side')}</small>
                 </label>
               </>
             )}
           </fieldset>
 
-          {error && <p className="access-error" role="alert">{error}</p>}
+          {error && <p className="access-error" role="alert">{display(error)}</p>}
           <div className="access-actions">
             <button className="primary-button" type="submit" disabled={busy}>
-              {busy ? (isSetup ? 'Guardando…' : 'Verificando…') : (isSetup ? 'Guardar e ingresar' : 'Ingresar')}
+              {busy ? (isSetup ? t('common.saving') : t('accessscreen.verifying')) : (isSetup ? t('accessscreen.save_and_sign_in') : t('accessscreen.sign_in'))}
             </button>
           </div>
         </form>

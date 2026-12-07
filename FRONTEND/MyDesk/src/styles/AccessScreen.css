@@ -1,9 +1,9 @@
 .access-page {
   display: grid;
-  min-height: 100vh;
+  min-height: 100dvh;
   place-items: center;
-  padding: 20px;
-  background: var(--accent-soft);
+  padding: 56px 20px 24px;
+  background: radial-gradient(ellipse at 50% 0%, var(--accent-soft), var(--surface-soft) 75%);
 }
 
 .access-card {
@@ -11,8 +11,8 @@
   padding: clamp(22px, 4vw, 36px);
   border: 1px solid var(--line);
   border-radius: 18px;
-  background: #fff;
-  box-shadow: 0 12px 32px #17243c0b;
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
 }
 
 .access-card-wide { width: min(100%, 690px); }
@@ -132,7 +132,7 @@
 
 .access-card .access-error {
   margin-top: 16px;
-  color: #a4212d;
+  color: var(--negative);
 }
 
 .access-actions {
@@ -177,7 +177,7 @@
 .access-guidance li + li { margin-top: 6px; }
 .access-confirm { display: flex; align-items: start; gap: 8px; font-size: 14px; line-height: 1.5; }
 .access-confirm input { margin: 4px 0 0; accent-color: var(--accent); }
-.access-card .access-notice { color: #176444; margin-bottom: 12px; }
+.access-card .access-notice { color: var(--positive); margin-bottom: 12px; }
 .access-card .access-email { color: var(--accent); font-weight: 650; overflow-wrap: anywhere; }
 
 .primary-button {

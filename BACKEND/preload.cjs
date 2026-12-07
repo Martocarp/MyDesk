@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('mydesk', {
   getAppInfo: () => ipcRenderer.invoke('app:get-info'),
+  getLanguage: () => ipcRenderer.invoke('app:get-language'),
+  setLanguage: (value) => ipcRenderer.invoke('app:set-language', value),
   getAccessState: () => ipcRenderer.invoke('access:get-state'),
   configureBusiness: (input) => ipcRenderer.invoke('access:configure', input),
   signIn: (password) => ipcRenderer.invoke('access:sign-in', password),
@@ -16,6 +18,9 @@ contextBridge.exposeInMainWorld('mydesk', {
   saveBusiness: (input) => ipcRenderer.invoke('business:save-profile', input),
   changePassword: (input) => ipcRenderer.invoke('access:change-password', input),
   signOut: () => ipcRenderer.invoke('access:sign-out'),
+  prepareBusinessReset: (acknowledged) => ipcRenderer.invoke('business:prepare-reset', acknowledged),
+  cancelBusinessReset: (token) => ipcRenderer.invoke('business:cancel-reset', token),
+  resetBusiness: (input) => ipcRenderer.invoke('business:reset', input),
   listInventory: () => ipcRenderer.invoke('inventory:list'),
   listInventoryPage: (input) => ipcRenderer.invoke('inventory:page', input),
   getInventoryOptions: () => ipcRenderer.invoke('inventory:options'),

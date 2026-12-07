@@ -1,3 +1,4 @@
+const { text } = require('../utils/i18n.cjs')
 const { transaction } = require('../database/database.cjs')
 const { createOperationRequests } = require('../utils/operation-requests.cjs')
 
@@ -19,7 +20,7 @@ function createInventoryRepository(database) {
   database.function('inventory_search', { deterministic: true }, searchKey)
   database.function('inventory_presentation', { deterministic: true }, (format, reference) =>
     !format ? '' : !reference ? format : quantity.format(reference / 1000) + ' ' +
-      (format === 'UNITARIO' ? (reference === 1000 ? 'UNIDAD' : 'UNIDADES') : format))
+      (format === 'UNITARIO' ? (reference === 1000 ? text('inventory_repository.unit') : text('inventory_repository.units')) : format))
   const display = "concat_ws(' · ', COALESCE(i.name, p.name), NULLIF(i.value_one, ''), NULLIF(i.value_two, ''))"
   const filter = `FROM inventory_items i JOIN inventory_products p ON p.id = i.product_id
     JOIN inventory_categories c ON c.id = COALESCE(i.category_id, p.category_id)
@@ -110,7 +111,8 @@ function createInventoryRepository(database) {
   const movementByKey = database.prepare('SELECT item_id AS itemId FROM inventory_movements WHERE operation_key = ?')
   const movementHistory = database.prepare(`
     SELECT id, kind, stock_before AS stockBefore, stock_after AS stockAfter, cost_before AS costBefore,
-      cost_after AS costAfter, acquisition_cost AS acquisitionCost, reason, created_at AS createdAt
+      cost_after AS costAfter, acquisition_cost AS acquisitionCost, reason, created_at AS createdAt,
+      operation_key LIKE 'purchase:%' AS purchaseReceipt
     FROM inventory_movements WHERE item_id = ? AND id < ? ORDER BY id DESC LIMIT 100
   `)
 

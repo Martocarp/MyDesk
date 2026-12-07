@@ -1,5 +1,5 @@
+import { t, formatDate } from '../i18n/language.js'
 const currency = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' })
-const dateTime = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short' })
 const quantityFormatter = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 })
 const percentFormatter = new Intl.NumberFormat('es-AR', { style: 'percent', maximumFractionDigits: 2 })
 
@@ -14,13 +14,13 @@ export function money(cents) {
   return currency.format(`${sign}${digits.slice(0, -2)}.${digits.slice(-2)}`)
 }
 export const quantity = (units) => quantityFormatter.format(units / 1000)
-export const timestamp = (value) => dateTime.format(new Date(value.replace(' ', 'T') + 'Z'))
+export const timestamp = value => formatDate(new Date(value.replace(' ', 'T') + 'Z'), 'short', 'short')
 export const decimalInput = (value) => String(value).replace('.', ',')
 export const percent = (rate) => percentFormatter.format(rate / 10000)
-export const methods = [
-  ['cash', 'Efectivo'],
-  ['transfer', 'Transferencia'],
-  ['card', 'Tarjeta'],
-]
+export const methods = () => ([
+  ['cash', t('cashtransfer.cash')],
+  ['transfer', t('commercial.bank_transfer')],
+  ['card', t('commercial.card')],
+])
 export const saleStatus = sale => sale.canceledAt ? 'canceled' : sale.balance <= 0 ? 'paid' : sale.paid > 0 ? 'partial' : 'pending'
-export const statusNames = { paid: 'Pagada', partial: 'Parcial', pending: 'Pendiente', canceled: 'Anulada' }
+export const statusNames = () => ({ paid: t('commercial.paid'), partial: t('commercial.partial'), pending: t('common.pending'), canceled: t('commercial.canceled') })

@@ -1,3 +1,4 @@
+const { text } = require('./i18n.cjs')
 const { validate } = require('../validators/validation.cjs')
 const limit = BigInt(Number.MAX_SAFE_INTEGER)
 const compact = value => value >= -limit && value <= limit ? Number(value) : value.toString()
@@ -11,7 +12,7 @@ const safeRow = row => row && Object.fromEntries(Object.entries(row).map(([field
 
 function safe(value) {
   const result = compact(BigInt(value))
-  validate(typeof result === 'number', 'El saldo supera el límite operativo. Consultá el historial para reconciliarlo.')
+  validate(typeof result === 'number', text('exact_integers.the_balance_exceeds_the_operational_limit_check_the_history_to_reconcile_it'))
   return result
 }
 

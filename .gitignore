@@ -10,6 +10,11 @@ out/
 release/
 coverage/
 *.tsbuildinfo
+*.exe
+*.msi
+*.msix
+*.appx
+*.blockmap
 
 # Configuración local y credenciales
 .env
@@ -37,6 +42,7 @@ service-account*.json
 MyDesk Dev/
 userData/
 profiles/
+/profile-*/
 data/
 attachments/
 adjuntos/
@@ -45,6 +51,9 @@ backups/
 respaldos/
 exports/
 backup-settings.json
+backup-settings.json.*
+business-reset.pending
+/language.json
 *.sqlite
 *.sqlite-*
 *.sqlite.*
@@ -71,6 +80,9 @@ logs/
 tmp/
 temp/
 .cache/
+*.cpuprofile
+*.heapprofile
+*.heapsnapshot
 .agents/
 .codex/
 .idea/
@@ -78,3 +90,6 @@ temp/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Salida de la revisión inicial del catálogo ES/EN
+/MyDesk-i18n/review.json

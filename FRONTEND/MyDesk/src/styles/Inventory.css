@@ -1,5 +1,5 @@
 .inventory-layout {
-  width: min(100%, 1040px);
+  width: min(100%, var(--content-width));
   margin-inline: auto;
 }
 
@@ -12,8 +12,9 @@
 
 .inventory-header h1 {
   margin: 0;
-  font-size: 28px;
+  font-size: 30px;
   line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 
 .inventory-actions, .inventory-dialog-footer {
@@ -63,9 +64,9 @@
 .combo-metrics div { padding: 8px; background: #f5f7fc; border-radius: 8px; }
 .combo-metrics dt { font-size: 13px; }
 .combo-metrics dd { margin: 4px 0 0; font-weight: 650; overflow-wrap: anywhere; }
-.combo-metrics .combo-loss { color: #a4212d; }
+.combo-metrics .combo-loss { color: var(--negative); }
 .combo-warning { padding: 8px; border-radius: 8px; background: #fff5d4; color: #754900; font-size: 14px; }
-.combo-warning span { color: #946100; }
+.combo-warning::before { display: inline-block; margin-inline: 2px 7px; width: 7px; height: 7px; border-radius: 50%; background: currentColor; content: ''; vertical-align: 1px; }
 
 .combo-editor-components {
   min-width: 0;
@@ -138,9 +139,12 @@
 .inventory-group, .inventory-empty {
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #fff;
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
 }
+.combo-card { transition: border-color var(--motion), box-shadow var(--motion); }
+.combo-card:is(:hover, :focus-within) { border-color: var(--line-strong); box-shadow: var(--shadow-panel); }
 
 .inventory-group-header {
   gap: 4px;
@@ -290,14 +294,14 @@
 
 .inventory-notice {
   margin-top: 16px;
-  background: #eaf6ef;
-  color: #176444;
+  background: var(--positive-soft);
+  color: var(--positive);
 }
 
 .inventory-error {
   margin: 16px 0 0;
-  background: #fceff0;
-  color: #a4212d;
+  background: var(--negative-soft);
+  color: var(--negative);
 }
 
 .inventory-sr-only {
@@ -362,8 +366,8 @@ body:has(.inventory-dialog[open]) { overflow: hidden; }
 .inventory-field-wide { grid-column: 1 / -1; }
 
 .inventory-check { display: flex; align-items: center; gap: 7px; font-size: 14px; }
-.inventory-remove { color: #a4212d; }
-.inventory-quiet.inventory-remove:hover:enabled { background: #fceff0; }
+.inventory-remove { color: var(--negative); }
+.inventory-quiet.inventory-remove:hover:enabled { background: var(--negative-soft); }
 .inventory-help { color: var(--muted); font-size: 12px; margin: 0; }
 .inventory-new-card {
   width: min(100%, 700px);
@@ -382,7 +386,7 @@ body:has(.inventory-dialog[open]) { overflow: hidden; }
   border: 0;
   border-radius: 8px;
   padding: 8px 14px;
-  background: #a4212d;
+  background: var(--negative);
   color: #fff;
   font: inherit;
   font-size: 14px;
@@ -425,7 +429,7 @@ body:has(.inventory-dialog[open]) { overflow: hidden; }
 }
 
 .inventory-field textarea { resize: vertical; }
-.inventory-field [aria-invalid='true'] { border-color: #a4212d; }
+.inventory-field [aria-invalid='true'] { border-color: var(--negative); }
 .inventory-field :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 @media (max-width: 760px) {

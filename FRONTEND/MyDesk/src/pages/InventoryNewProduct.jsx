@@ -1,8 +1,10 @@
+import { t, useLanguage } from '../i18n/language.js'
 import { useEffect, useState } from 'react'
 import InventoryProductForm from '../components/InventoryProductForm.jsx'
 import '../styles/Inventory.css'
 
 export default function InventoryNewProduct({ categoryId, onInventory }) {
+  useLanguage()
   const [options, setOptions] = useState(null)
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -33,20 +35,20 @@ export default function InventoryNewProduct({ categoryId, onInventory }) {
 
   return (
     <section className="inventory-layout">
-      <header className="inventory-header"><h1>Nuevo producto</h1></header>
+      <header className="inventory-header"><h1>{t('common.new_product')}</h1></header>
       {error && (
         <div className="inventory-empty">
-          <p role="alert">No se pudieron cargar las categorías y los formatos.</p>
-          <button type="button" className="inventory-secondary" onClick={reloadOptions}>Volver a intentar</button>
+          <p role="alert">{t('inventorynewproduct.could_not_load_categories_and_formats')}</p>
+          <button type="button" className="inventory-secondary" onClick={reloadOptions}>{t('common.try_again')}</button>
         </div>
       )}
-      {!options && !error && <p className="inventory-empty" role="status">Cargando formulario…</p>}
+      {!options && !error && <p className="inventory-empty" role="status">{t('inventorynewproduct.loading_form')}</p>}
       {saved ? (
         <div className="inventory-new-card">
-          <p className="inventory-notice" role="status">Producto guardado · {saved.name}</p>
+          <p className="inventory-notice" role="status">{t('inventorynewproduct.product_saved') + ' '}{saved.name}</p>
           <div className="inventory-actions">
-            <button type="button" className="inventory-secondary" onClick={onInventory}>Volver a Inventario</button>
-            <button type="button" className="primary-button" onClick={registerAnother}>Registrar otro producto</button>
+            <button type="button" className="inventory-secondary" onClick={onInventory}>{t('inventoryproductform.back_to_inventory')}</button>
+            <button type="button" className="primary-button" onClick={registerAnother}>{t('inventorynewproduct.register_another_product')}</button>
           </div>
         </div>
       ) : options && <div className="inventory-new-card">

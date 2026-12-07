@@ -1,3 +1,4 @@
+const { text } = require('../utils/i18n.cjs')
 const { copyFileSync, existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } = require('node:fs')
 const { basename, dirname, isAbsolute, join, relative, sep } = require('node:path')
 const { randomUUID } = require('node:crypto')
@@ -30,7 +31,7 @@ function settings(profile) {
 function setBackupDirectory(profile, repository, directory) {
   const canonical = realpathSync(directory)
   validate(!inside(realpathSync(profile), canonical) && !inside(realpathSync(repository), canonical),
-    'Elegí una carpeta externa al perfil de MyDesk y al proyecto.')
+    text('backups.choose_a_folder_outside_the_mydesk_profile_and_project'))
   const file = join(profile, configurationName)
   const temporary = file + '.' + randomUUID()
   try {
@@ -64,13 +65,13 @@ function validateSnapshot(filename) {
     actual.exec('PRAGMA trusted_schema = OFF')
     const version = actual.prepare('PRAGMA user_version').get().user_version
     validate(version >= 1 && version <= schemaVersion,
-      'El respaldo corresponde a otra versión del esquema de MyDesk.')
+      text('backups.the_backup_belongs_to_a_different_mydesk_schema_version'))
     expected = openDatabase(':memory:', version)
     validate(JSON.stringify(actual.prepare(fingerprint).all()) === JSON.stringify(expected.prepare(fingerprint).all()),
-      'El respaldo no tiene el esquema esperado de MyDesk.')
+      text('backups.the_backup_does_not_have_the_expected_mydesk_schema'))
     validate(actual.prepare('PRAGMA quick_check').all().every(row => row.quick_check === 'ok') &&
-      !actual.prepare('PRAGMA foreign_key_check').get(), 'El respaldo tiene datos inconsistentes.')
-    validate(actual.prepare('SELECT 1 FROM business WHERE id = 1').get(), 'El respaldo no contiene un comercio configurado.')
+      !actual.prepare('PRAGMA foreign_key_check').get(), text('backups.the_backup_contains_inconsistent_data'))
+    validate(actual.prepare('SELECT 1 FROM business WHERE id = 1').get(), text('backups.the_backup_does_not_contain_a_configured_business'))
     reconcileSnapshot(actual, version)
   } finally {
     actual?.close()
@@ -86,8 +87,8 @@ function prepareRestore(candidate) {
 
 function stageRestore(profile, source) {
   const candidate = join(profile, pendingName)
-  validate(!existsSync(candidate), 'Ya hay una restauración pendiente. Reiniciá MyDesk para aplicarla.')
-  validate(!existsSync(source + '-wal') && !existsSync(source + '-journal'), 'Elegí un respaldo creado desde MyDesk.')
+  validate(!existsSync(candidate), text('backups.a_restore_is_already_pending_restart_mydesk_to_apply_it'))
+  validate(!existsSync(source + '-wal') && !existsSync(source + '-journal'), text('backups.choose_a_backup_created_in_mydesk'))
   const staging = candidate + '.' + randomUUID()
   try {
     copyFileSync(source, staging)
@@ -126,9 +127,9 @@ function applyRestore(filename) {
 function writeManualBackup(database, profile, repository, filename) {
   const directory = realpathSync(dirname(filename))
   validate(!inside(realpathSync(profile), directory) && !inside(realpathSync(repository), directory),
-    'Guardá el respaldo en una carpeta externa al perfil y al proyecto.')
+    text('backups.save_the_backup_outside_the_profile_and_project_folders'))
   const target = join(directory, basename(filename))
-  validate(!existsSync(target), 'Elegí un nombre de archivo nuevo para el respaldo.')
+  validate(!existsSync(target), text('backups.choose_a_new_filename_for_the_backup'))
   snapshot(database, target)
 }
 

@@ -52,7 +52,7 @@ function createPurchasesRepository(database) {
   const addReceipt = database.prepare('INSERT INTO purchase_receipts (order_id, shipping, lines) VALUES (?, ?, ?) RETURNING id')
   const addPayment = database.prepare('INSERT INTO purchase_payments (order_id, receipt_id, movement_id) VALUES (?, ?, ?)')
   const payments = database.prepare(`SELECT p.movement_id AS id, p.receipt_id AS receiptId, m.amount_cents AS amount, m.direction,
-    m.method, m.payment_method_name AS methodName, m.created_at AS createdAt
+    m.method, m.payment_method_id AS methodId, m.payment_method_name AS methodName, m.created_at AS createdAt
     FROM purchase_payments p JOIN cash_movements m ON m.id = p.movement_id WHERE p.order_id = ? ORDER BY p.movement_id`)
   const addEvent = database.prepare('INSERT INTO purchase_events (operation_key, order_id, kind, detail) VALUES (?, ?, ?, ?)')
   const event = database.prepare('SELECT order_id AS orderId, kind FROM purchase_events WHERE operation_key = ?')

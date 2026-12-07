@@ -1,3 +1,4 @@
+const { text } = require('../utils/i18n.cjs')
 const { mkdirSync } = require('node:fs')
 const { dirname } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
@@ -161,7 +162,7 @@ function transaction(database, action, writable = true) {
 
 function openDatabase(filename, targetVersion = migrations.length) {
   if (!Number.isInteger(targetVersion) || targetVersion < 1 || targetVersion > migrations.length) {
-    throw new Error('Versión de SQLite de MyDesk no compatible.')
+    throw new Error(text('database.unsupported_mydesk_sqlite_version'))
   }
   mkdirSync(dirname(filename), { recursive: true })
   const database = new DatabaseSync(filename, { timeout: 3000, enableForeignKeyConstraints: true })
@@ -171,7 +172,7 @@ function openDatabase(filename, targetVersion = migrations.length) {
     database.exec('BEGIN IMMEDIATE')
     const { user_version: version } = database.prepare('PRAGMA user_version').get()
     if (version > targetVersion) {
-      throw new Error('La base de datos requiere una versión más reciente de MyDesk.')
+      throw new Error(text('database.the_database_requires_a_newer_version_of_mydesk'))
     }
 
     for (let index = version; index < targetVersion; index += 1) {

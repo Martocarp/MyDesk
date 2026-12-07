@@ -1,6 +1,35 @@
 # Progreso de MyDesk
 
-## Resumen operativo · 5 de diciembre de 2026
+## Pulido definitivo de V1 · 7 de diciembre de 2026
+
+- El trabajo sigue en `translate` con los cambios previos conservados. Se pulieron la navegación fija, los estilos comunes, Inicio y Recharts, la adaptación de las pantallas y las transiciones. Se retiraron los emojis del sistema detectados y se conservó la billetera de Caja.
+- En perfiles descartables se verificaron ES/EN, los cuatro acentos, los cinco tamaños solicitados, una ventana de 660 × 520 y una escala emulada de 125 %. Pasaron 59 pruebas automatizadas, lint y build.
+- Próxima tarea sujeta a aprobación: testing integral final. **MEDIUM** para recorrer operaciones completas, persistencia y restauración sobre perfiles aislados.
+
+## Eliminar negocio · 7 de diciembre de 2026
+
+- Se agregó Zona de peligro al final de Configuración en ES/EN, con advertencia, aceptación explícita, palabra exacta y nueva verificación de contraseña. La sesión se reemplaza por el alta inicial cuando SQLite vacía pasa la verificación.
+- El borrado retira `mydesk.sqlite`, sus archivos auxiliares, las copias internas de recuperación y restauración y `backup-settings.json`, incluidos temporales reconocidos. Los adjuntos, credenciales, historial y carritos están dentro de SQLite. Los respaldos externos, `language.json` y los demás archivos del perfil se conservan.
+- Pasaron 59 pruebas de backend, lint y build. En Electron se verificaron cancelaciones, campos obligatorios, palabra incorrecta, acceso sin sesión, contraseña incorrecta, límite de intentos y solicitudes simultáneas. Se eliminaron comercios ficticios vacío y con historial, se simuló una interrupción y se verificaron el reinicio, la persistencia del idioma, una nueva contraseña y código de recuperación y la primera venta del nuevo negocio. También se probó la restauración de un respaldo externo mediante el servicio existente.
+- Si el sistema impide retirar un archivo interno, el marcador mantiene bloqueado el acceso a datos parciales y permite completar la eliminación al abrir MyDesk cuando el archivo vuelva a estar disponible. El borrado de archivos es lógico a nivel del sistema de archivos.
+- Próxima tarea, sujeta a aprobación: pulido estético y UI/UX. **MEDIUM** para revisar flujos, pantallas bilingües y tamaños de ventana.
+
+## Resumen operativo · 7 de diciembre de 2026
+
+| Campo | Estado |
+| --- | --- |
+| Rama activa | `translate`, creada desde `main` en `cdc62e5`. |
+| Tarea aprobada | Internacionalización ES/EN de MyDesk V1 antes del pulido. |
+| Implementado | Selector ES / EN desde el acceso, el menú lateral y los modales. Traducción inmediata persistente por perfil con catálogos locales compartidos entre React y Electron. Se usaron 1.135 claves originales del mapa de 1.462 referencias y se incorporaron 21 claves para estados, plurales, accesibilidad y validación. |
+| Integridad | Se preservan las reglas comerciales, ARS, la zona horaria local, los nombres personalizados y los adjuntos históricos. La preferencia se guarda en `language.json` sin migración de SQLite. |
+| Verificado | 56 pruebas automatizadas aprobadas, lint y build correctos. En Electron se recorrieron ocho pantallas a 660 × 520 y 1366 × 768 en ES/EN. Se verificó la persistencia tras reiniciar, los formularios, el carrito, los filtros, los saldos, los tickets y los respaldos. Vite cargó el catálogo compartido en desarrollo. |
+| Límites | Windows y Chromium siguen proporcionando parte de los controles nativos. Se conserva el texto histórico sin identidad verificable y el contenido de los adjuntos. Vite advierte que el bloque principal minificado ocupa unos 551 kB. |
+| Próxima tarea | Revisar y aprobar el alcance del pulido estético y UI/UX. |
+| Razonamiento recomendado | **MEDIUM** para revisar pantallas y formularios en ambos idiomas y distintos tamaños de ventana. |
+
+El recorrido guardó dos PDF de compra y dos de Inicio, uno de cada tipo por idioma. qpdf verificó los cuatro archivos. El respaldo generado en un directorio descartable pasó `PRAGMA integrity_check` y conservó la venta de la prueba.
+
+## Resumen anterior · 5 de diciembre de 2026
 
 | Campo | Estado |
 | --- | --- |

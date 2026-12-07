@@ -6,6 +6,7 @@
 | --- | --- |
 | `FRONTEND/MyDesk/` | Proyecto React y Vite. `src/main.jsx` monta `App.jsx`, que gestiona la navegación y el estado compartido. El Dashboard usa Recharts. |
 | `BACKEND/` | `main.cjs`, `preload.cjs` y `launch.mjs` son las entradas de ejecución. El proceso principal registra los módulos IPC y abre SQLite. |
+| `MyDesk-i18n/` | Catálogos ES/EN con claves planas, módulo compartido de interpolación y mapa de referencias de la integración original. |
 | Raíz | Git, configuración general y dependencias compartidas cuando sean necesarias. Electron ya está declarado aquí. |
 | `docs/` | Instrucciones operativas, alcance aprobado, roadmap y progreso. |
 
@@ -18,6 +19,7 @@
 | `pages/` | Acceso, recuperación, Inicio, Inventario, Nuevo producto, Ventas, Caja, Historial y Configuración. |
 | `components/` | Modales, filtros, formularios, vistas parciales y detalles reutilizados entre pantallas. |
 | `hooks/` | Hooks propios, como la consulta de formas de pago. |
+| `i18n/` | Idioma activo, formato de fechas, resolución de mensajes y etiquetas del sistema. |
 | `services/` | Preparación de adjuntos de venta para enviarlos por IPC. React usa el puente `window.mydesk` que expone Electron. |
 | `utils/` y `validators/` | Períodos, formato comercial y presentación de inventario. Validación de importes decimales. |
 | `styles/` y `assets/` | Hojas de estilo y recursos visuales. `public/` conserva los recursos publicados directamente por Vite. |
@@ -42,7 +44,16 @@
 - `npm run build` compila el frontend. `npm start` abre ese build desde el protocolo local `mydesk://app/` sin servidor Vite.
 - `npm test` ejecuta `BACKEND/tests/*.test.cjs` con bases en memoria y directorios temporales.
 
+## Internacionalización
+
+- `MyDesk-i18n/es.json` y `en.json` mantienen paridad de claves y variables `{{nombre}}`. `catalog.mjs` busca la clave completa y resuelve los parámetros en una sola pasada. `translation-map.json` documenta las referencias originales.
+- El frontend se suscribe al idioma activo y actualiza `lang` en el documento. Los formularios, filtros y avisos abiertos mantienen su estado. Los canales `app:get-language` y `app:set-language` validan el origen IPC y aceptan `es` o `en`. Electron guarda la preferencia en `language.json` dentro de `userData`.
+- Los resultados IPC mantienen sus campos originales. Los mensajes traducibles incluyen metadatos opcionales como `messageI18n` y `stockWarningI18n` con la clave y los parámetros. React resuelve esos mensajes en el idioma activo. Los diálogos que crea la aplicación y los PDF localizan su propio contenido desde Electron.
+- El idioma no requiere una migración de SQLite. En la etapa de distribución, el empaquetado debe incluir `MyDesk-i18n/catalog.mjs`, `es.json` y `en.json` además de `BACKEND/` y `FRONTEND/MyDesk/dist/`.
+
 ## Flujo de una operación
+
+La eliminación de negocio usa IPC autenticado y un token asociado a la sesión para enlazar las dos confirmaciones. El marcador `business-reset.pending` se crea antes de borrar archivos. Electron detiene el temporizador de respaldos, bloquea la entrada de nuevos IPC del negocio, espera los activos y termina el worker de Inicio antes de cerrar SQLite. El servicio elimina solo nombres internos reconocidos en el perfil, crea la base mediante las migraciones actuales y verifica que esté vacía e íntegra antes de retirar el marcador. Si MyDesk se interrumpe, el arranque resuelve el marcador antes de considerar una restauración pendiente. La interfaz descarta el estado del comercio al desmontar el espacio de trabajo. En esta versión los borradores se guardan en SQLite y no hay un estado comercial persistido en Zustand.
 
 `React → API de preload → IPC → servicio → repositorio → SQLite`
 

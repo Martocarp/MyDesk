@@ -62,6 +62,8 @@ function createSalesRepository(database) {
     SELECT ${saleColumns}, status, CASE WHEN canceled_at IS NULL THEN balance ELSE 0 END AS balance,
       COALESCE((SELECT SUM(p.amount_cents) FROM sale_payments p WHERE p.sale_id = filtered.id), 0) AS paid,
       (SELECT json_group_array(DISTINCT COALESCE(p.payment_method_name, p.method)) FROM sale_payments p WHERE p.sale_id = filtered.id) AS methods,
+      (SELECT json_group_array(DISTINCT json_object('method', p.method, 'methodId', p.payment_method_id,
+        'methodName', p.payment_method_name)) FROM sale_payments p WHERE p.sale_id = filtered.id) AS paymentLabels,
       (SELECT COUNT(*) FROM sale_documents WHERE sale_id = filtered.id) +
         (SELECT COUNT(*) FROM sale_payments WHERE sale_id = filtered.id AND attachment_name IS NOT NULL) AS documents
     FROM filtered WHERE ($status IS NULL OR status = $status) AND id < $before ORDER BY id DESC LIMIT 41
@@ -107,7 +109,7 @@ function createSalesRepository(database) {
     FROM sale_lines WHERE sale_id = ? ORDER BY id
   `)
   const payments = database.prepare(`
-    SELECT p.id, p.method, p.payment_method_name AS methodName, p.amount_cents AS amount, b.kind,
+    SELECT p.id, p.method, p.payment_method_id AS methodId, p.payment_method_name AS methodName, p.amount_cents AS amount, b.kind,
       p.surcharge_rate AS rate, p.surcharge_cents AS surcharge, ${creditedPayment} AS credited,
       p.attachment_name AS attachmentName, p.created_at AS createdAt
     FROM sale_payments p JOIN sale_payment_batches b ON b.id = p.batch_id WHERE p.sale_id = ? ORDER BY p.id

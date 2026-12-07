@@ -1,12 +1,13 @@
-.commercial-layout { width: min(100%, 1040px); margin-inline: auto; }
-.commercial-layout h1 { margin: 0 0 18px; font-size: 28px; }
-.commercial-layout h2 { margin: 0 0 12px; font-size: 18px; }
+.commercial-layout { width: min(100%, var(--content-width)); margin-inline: auto; }
+.commercial-layout h1 { margin: 0 0 18px; font-size: 30px; line-height: 1.18; letter-spacing: -0.025em; }
+.commercial-layout h2 { margin: 0 0 12px; font-size: 17px; line-height: 1.28; letter-spacing: -0.012em; }
 .commercial-panel {
   padding: clamp(14px, 3vw, 22px);
   margin-bottom: 14px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #fff;
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
 }
 .commercial-panel p { margin: 8px 0; }
 .commercial-muted { color: var(--muted); font-size: 14px; }
@@ -59,14 +60,15 @@
 .transaction-scroll { overflow-x: auto; padding: 0 8px; }
 .transaction-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .transaction-table th, .transaction-table td { padding: 7px; border-bottom: 1px solid var(--line); text-align: start; overflow-wrap: anywhere; }
-.transaction-table thead th { color: var(--muted); background: #f8f9fc; }
+.transaction-table thead th { color: var(--muted); background: var(--surface-soft); font-weight: 700; }
+.transaction-table tbody tr:hover, .cash-table tbody tr:hover { background: var(--surface-soft); }
 .transaction-table td.transaction-amount { text-align: end; }
 .transaction-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.history-status { display: inline-block; border-radius: 6px; padding: 3px 6px; background: #eef1f5; color: var(--muted); font-size: 12px; }
+.history-status { display: inline-block; border-radius: 999px; padding: 3px 8px; background: var(--surface-soft); color: var(--muted); font-size: 12px; font-weight: 650; }
 .history-compact-docs { display: none; color: var(--muted); }
-.history-paid { color: #176444; background: #eaf6ef; }
-.history-partial { color: #774815; background: #fff5df; }
-.history-canceled { color: #a4212d; background: #fceff0; }
+.history-paid { color: var(--positive); background: var(--positive-soft); }
+.history-partial { color: var(--warning); background: var(--warning-soft); }
+.history-canceled { color: var(--negative); background: var(--negative-soft); }
 .sale-ticket section { margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .sale-ticket h3 { margin: 4px 0 7px; font-size: 15px; }
 .sale-ticket p { margin: 5px 0; overflow-wrap: anywhere; }

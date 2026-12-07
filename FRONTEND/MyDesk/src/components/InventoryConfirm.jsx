@@ -1,7 +1,9 @@
+import { t, message, useLanguage, display, responseMessage } from '../i18n/language.js'
 import { useState } from 'react'
 import Modal from './Modal.jsx'
 
 export default function InventoryConfirm({ title, description, onClose, onConfirm, confirmLabel, confirmDisabled }) {
+  useLanguage()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
@@ -12,9 +14,9 @@ export default function InventoryConfirm({ title, description, onClose, onConfir
     setBusy(true)
     try {
       const result = await onConfirm()
-      if (result?.ok === false) setError(result.message)
+      if (result?.ok === false) setError(responseMessage(result))
     } catch {
-      setError('No se pudo completar la eliminación. Actualizá Inventario y volvé a intentar.')
+      setError(message('inventoryconfirm.could_not_complete_deletion_refresh_inventory_and_try_again'))
     } finally {
       setBusy(false)
     }
@@ -25,10 +27,10 @@ export default function InventoryConfirm({ title, description, onClose, onConfir
       <form onSubmit={confirm} aria-busy={busy}>
         <div className="inventory-dialog-body">
           {description}
-          {error && <p className="inventory-error" role="alert">{error}</p>}
+          {error && <p className="inventory-error" role="alert">{display(error)}</p>}
         </div>
         <footer className="inventory-dialog-footer">
-          <button type="button" className="inventory-secondary" disabled={busy} onClick={onClose} autoFocus>Cancelar</button>
+          <button type="button" className="inventory-secondary" disabled={busy} onClick={onClose} autoFocus>{t('common.cancel')}</button>
           <button type="submit" className="inventory-danger" disabled={busy || confirmDisabled}>{confirmLabel}</button>
         </footer>
       </form>

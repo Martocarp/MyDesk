@@ -1,3 +1,4 @@
+const { text } = require('../utils/i18n.cjs')
 const { transaction } = require('../database/database.cjs')
 const { createCapitalRepository } = require('./business-capital.cjs')
 const { createPaymentMethods } = require('./payment-methods.cjs')
@@ -40,8 +41,8 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
   const capital = createCapitalRepository(database)
 
   function getOrder(id) {
-    const order = repository.order(readId(id, undefined, 'Elegí un pedido válido.'))
-    validate(order, 'El pedido ya no está disponible.')
+    const order = repository.order(readId(id, undefined, text('purchases.choose_a_valid_order')))
+    validate(order, text('purchases.the_order_is_no_longer_available'))
     return orderView(order)
   }
 
@@ -51,22 +52,22 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
   }
 
   function supplierForWrite(input) {
-    const supplier = repository.supplier(readId(input?.id, undefined, 'Elegí un proveedor válido.'))
-    validate(supplier && !supplier.deletedAt && supplier.revision === input.revision, 'El proveedor cambió. Actualizá la lista.')
+    const supplier = repository.supplier(readId(input?.id, undefined, text('purchases.choose_a_valid_supplier')))
+    validate(supplier && !supplier.deletedAt && supplier.revision === input.revision, text('purchases.the_supplier_changed_refresh_the_list'))
     return supplier
   }
 
   function saveSupplier(input) {
     return resultOf(() => transaction(database, () => {
       const fields = {
-        name: readText(input?.name, 'name', 'el nombre del proveedor', 120),
-        phone: readText(input?.phone ?? '', 'phone', 'el teléfono', 50, false),
-        email: readText(input?.email ?? '', 'email', 'el correo', 160, false),
-        taxId: readText(input?.taxId ?? '', 'taxId', 'el CUIT', 20, false),
-        note: readText(input?.note ?? '', 'note', 'las observaciones', 1000, false),
+        name: readText(input?.name, 'name', text('purchases.the_supplier_name'), 120),
+        phone: readText(input?.phone ?? '', 'phone', text('purchases.the_phone_number'), 50, false),
+        email: readText(input?.email ?? '', 'email', text('purchases.the_email_address'), 160, false),
+        taxId: readText(input?.taxId ?? '', 'taxId', text('purchases.the_tax_id_cuit'), 20, false),
+        note: readText(input?.note ?? '', 'note', text('purchases.the_notes'), 1000, false),
       }
-      validate(!fields.email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email), 'Ingresá un correo válido.', 'email')
-      validate(!fields.taxId || /^(?:\d{11}|\d{2}-\d{8}-\d)$/.test(fields.taxId), 'Ingresá un CUIT de once dígitos.', 'taxId')
+      validate(!fields.email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email), text('purchases.enter_a_valid_email_address'), 'email')
+      validate(!fields.taxId || /^(?:\d{11}|\d{2}-\d{8}-\d)$/.test(fields.taxId), text('purchases.enter_an_eleven_digit_cuit'), 'taxId')
       return repository.saveSupplier(input.id === undefined ? fields : { ...fields, id: supplierForWrite(input).id })
     }))
   }
@@ -76,7 +77,7 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
       const { id } = supplierForWrite(input)
       if (remove) repository.deleteSupplier(id)
       else {
-        validate(typeof input.active === 'boolean', 'Elegí un estado válido.')
+        validate(typeof input.active === 'boolean', text('common.choose_a_valid_status'))
         repository.setSupplierActive(id, Number(input.active))
       }
       return true
@@ -84,40 +85,40 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
   }
 
   function purchaseLines(input) {
-    validate(Array.isArray(input) && input.length, 'Agregá al menos un producto al pedido.')
+    validate(Array.isArray(input) && input.length, text('purchases.add_at_least_one_product_to_the_order'))
     const seen = new Set()
     return input.map(row => {
-      const itemId = readId(row?.itemId, undefined, 'Elegí un producto válido.')
-      validate(!seen.has(itemId), 'El pedido tiene un producto repetido.')
+      const itemId = readId(row?.itemId, undefined, text('inventory.choose_a_valid_product'))
+      validate(!seen.has(itemId), text('purchases.the_order_contains_a_duplicate_product'))
       seen.add(itemId)
       const item = catalog.component(itemId)
-      validate(item?.active && !item.deleted, 'Elegí solamente productos individuales activos.')
-      const quantity = readDecimal(row.quantity, 'quantity', 'la cantidad', item.fractional ? 3 : 0) * (item.fractional ? 1 : 1000)
-      validate(quantity > 0 && quantity <= maxStock, 'Ingresá una cantidad mayor a cero.')
-      const unitCost = readDecimal(row.unitCost, 'unitCost', 'el costo unitario', 2)
+      validate(item?.active && !item.deleted, text('purchases.choose_only_active_individual_products'))
+      const quantity = readDecimal(row.quantity, 'quantity', text('purchases.the_quantity'), item.fractional ? 3 : 0) * (item.fractional ? 1 : 1000)
+      validate(quantity > 0 && quantity <= maxStock, text('purchases.enter_a_quantity_greater_than_zero'))
+      const unitCost = readDecimal(row.unitCost, 'unitCost', text('purchases.the_unit_cost'), 2)
       return { itemId, name: productName(item), brand: item.brand ?? '', sku: item.sku, fractional: item.fractional, quantity, unitCost }
     })
   }
 
   function recordPayments({ orderId, receiptId = null, total, entries, key, refund = false, sessionId }) {
-    validate(total > 0, 'Esta operación no tiene un importe pendiente.')
+    validate(total > 0, text('purchases.this_operation_has_no_outstanding_amount'))
     capital.requireReady()
     const session = cash.getActive()
-    validate(session && (sessionId === undefined || sessionId === session.id), 'Abrí Caja o actualizá la sesión antes de registrar el movimiento.')
-    validate(Array.isArray(entries) && entries.length, 'Elegí una forma de pago e ingresá el importe.')
+    validate(session && (sessionId === undefined || sessionId === session.id), text('purchases.open_cash_or_refresh_the_session_before_recording_the_movement'))
+    validate(Array.isArray(entries) && entries.length, text('purchases.choose_a_payment_method_and_enter_the_amount'))
     const spend = { cash: 0, transfer: 0 }
     const payments = entries.map(row => {
       const method = methods.find(row?.method)
-      validate(method?.active && ['cash', 'transfer'].includes(method.ledgerMethod), 'Elegí una forma de pago habilitada con fondos disponibles.')
-      const amount = readDecimal(row.amount, 'amount', 'el importe', 2)
-      validate(amount > 0, 'Ingresá un importe mayor a cero.')
+      validate(method?.active && ['cash', 'transfer'].includes(method.ledgerMethod), text('purchases.choose_an_enabled_payment_method_with_available_funds'))
+      const amount = readDecimal(row.amount, 'amount', text('cash.the_amount'), 2)
+      validate(amount > 0, text('cash.enter_an_amount_greater_than_zero'))
       spend[method.ledgerMethod] += amount
       return { method, amount }
     })
-    validate(spend.cash + spend.transfer === total, 'La suma de los importes debe coincidir con el total pendiente.')
+    validate(spend.cash + spend.transfer === total, text('purchases.the_sum_of_payments_must_match_the_outstanding_total'))
     if (!refund) requireAvailableFunds(cash, capital.get(), session, spend)
     const concept = refund ? 'supplier_refund' : receiptId ? 'purchase_shipping' : 'purchase_payment'
-    const note = `${refund ? 'Reintegro' : receiptId ? `Envío · Recepción #${receiptId}` : 'Mercadería'} · Pedido #${orderId}`
+    const note = `${refund ? text('purchases.refund') : receiptId ? `Envío · Recepción #${receiptId}` : text('purchases.merchandise')} · Pedido #${orderId}`
     payments.forEach(({ method, amount }, index) => {
       const movement = cash.recordMovement({ sessionId: session.id, method: method.ledgerMethod, methodId: method.id,
         methodName: method.name, direction: refund ? 1 : -1, concept, amount, note, sourceKey: `purchase:${key}:${index}` })
@@ -131,11 +132,11 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
       const previous = repository.event(key)
       checkRequest('purchase', key, { ...input, action: kind }, previous)
       if (previous) {
-        validate(previous.kind === kind && (kind === 'create' || previous.orderId === input.id), 'La operación ya se usó para otro registro.')
+        validate(previous.kind === kind && (kind === 'create' || previous.orderId === input.id), text('purchases.the_operation_has_already_been_used_for_another_record'))
         return detail(previous.orderId)
       }
       const order = kind === 'create' ? null : getOrder(input.id)
-      if (order) validate(order.revision === input.revision, 'El pedido cambió. Volvé a abrirlo para continuar.')
+      if (order) validate(order.revision === input.revision, text('purchases.the_order_changed_reopen_it_to_continue'))
       const { id, snapshot } = action(order, key)
       repository.addEvent(key, id, kind, snapshot)
       return detail(id)
@@ -144,18 +145,18 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
 
   function saveOrder(input) {
     return change(input, input?.id === undefined ? 'create' : 'edit', (order, key) => {
-      if (order) validate(order.status === 'pending' && order.received === 0, 'Solo se puede editar un pedido antes de recibir mercadería.')
-      const note = readText(input.note ?? '', 'note', 'las observaciones', 1000, false)
+      if (order) validate(order.status === 'pending' && order.received === 0, text('purchases.an_order_can_only_be_edited_before_merchandise_is_received'))
+      const note = readText(input.note ?? '', 'note', text('purchases.the_notes'), 1000, false)
       const lines = purchaseLines(input.lines)
       const total = lines.reduce((sum, row) => sum + lineTotal(row), 0)
-      validate(total <= maxMoney, 'El pedido supera el máximo admitido.')
+      validate(total <= maxMoney, text('purchases.the_order_exceeds_the_allowed_maximum'))
       let id = order?.id
       if (order) {
         repository.updateOrder(id, note, total, 'pending')
       } else {
-        const supplier = repository.supplier(readId(input.supplierId, 'supplierId', 'Elegí un proveedor.'))
-        validate(supplier?.active && !supplier.deletedAt, 'Elegí un proveedor activo.')
-        validate(input.paymentStatus === 'paid' || input.paymentStatus === 'pending', 'Elegí el estado de pago.')
+        const supplier = repository.supplier(readId(input.supplierId, 'supplierId', text('purchases.choose_a_supplier')))
+        validate(supplier?.active && !supplier.deletedAt, text('purchases.choose_an_active_supplier'))
+        validate(input.paymentStatus === 'paid' || input.paymentStatus === 'pending', text('purchases.choose_the_payment_status'))
         const { name, phone, email, taxId } = supplier
         id = repository.addOrder({ id: supplier.id, name, phone, email, taxId }, note, total)
         if (input.paymentStatus === 'paid' && total) recordPayments({ orderId: id, total, entries: input.payments, key, sessionId: input.sessionId })
@@ -168,30 +169,30 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
   function receive(input) {
     return change(input, 'receive', (order, key) => {
       const id = order.id
-      validate(['pending', 'partial'].includes(order.status), 'El pedido ya no admite recepciones.')
-      validate(Array.isArray(input.lines) && input.lines.length, 'Marcá al menos un producto recibido.')
+      validate(['pending', 'partial'].includes(order.status), text('purchases.the_order_no_longer_accepts_receipts'))
+      validate(Array.isArray(input.lines) && input.lines.length, text('purchases.mark_at_least_one_received_product'))
       const byId = new Map(repository.lines(id).map(row => [row.itemId, row]))
       const selected = new Map()
       for (const entry of input.lines) {
         const line = byId.get(entry?.itemId)
-        validate(line && !selected.has(line.itemId), 'Elegí productos del pedido sin repetir filas.')
-        const quantity = readDecimal(entry.quantity, 'quantity', 'la cantidad recibida', line.fractional ? 3 : 0) * (line.fractional ? 1 : 1000)
-        validate(quantity > 0 && quantity <= remaining(line), `La cantidad recibida de ${line.name} debe estar dentro del pendiente.`)
+        validate(line && !selected.has(line.itemId), text('purchases.choose_products_from_the_order_without_duplicate_rows'))
+        const quantity = readDecimal(entry.quantity, 'quantity', text('purchases.the_received_quantity'), line.fractional ? 3 : 0) * (line.fractional ? 1 : 1000)
+        validate(quantity > 0 && quantity <= remaining(line), text('purchases.the_received_quantity_of_v1_must_be_within_the_outstanding_quantity', { v1: line.name }))
         const item = catalog.component(line.itemId)
-        validate(item?.active && !item.deleted && item.fractional === line.fractional, `El producto ${line.name} ya no está disponible con la unidad del pedido.`)
+        validate(item?.active && !item.deleted && item.fractional === line.fractional, text('purchases.product_v1_is_no_longer_available_with_the_order_s_unit', { v1: line.name }))
         selected.set(line.itemId, { ...line, quantity, value: lineTotal(line, line.received + quantity) - lineTotal(line, line.received) })
       }
-      const shipping = readDecimal(input.shipping, 'shipping', 'el costo de envío', 2)
-      validate(!shipping || ['paid', 'pending'].includes(input.paymentStatus), 'Elegí el estado de pago del envío.')
+      const shipping = readDecimal(input.shipping, 'shipping', text('purchases.the_shipping_cost'), 2)
+      validate(!shipping || ['paid', 'pending'].includes(input.paymentStatus), text('purchases.choose_the_shipping_payment_status'))
       const shares = distributeShipping([...selected.values()].sort((a, b) => a.itemId - b.itemId), shipping)
       const received = shares.map(({ itemId, name, sku, quantity, value, shipping: share, unitCost }) => {
         const before = inventory.findItem(itemId)
         const stock = before.stockUnits + quantity
-        validate(stock <= maxStock, `El stock de ${name} supera el máximo admitido.`)
+        validate(stock <= maxStock, text('purchases.stock_for_v1_exceeds_the_allowed_maximum', { v1: name }))
         const acquisition = BigInt(unitCost) * BigInt(quantity) + BigInt(share) * 1000n
         const acquiredCost = roundRatio(acquisition, quantity)
         const cost = roundRatio(BigInt(before.stockUnits) * BigInt(before.costCents) + acquisition, stock)
-        validate(acquiredCost <= maxMoney && cost <= maxMoney, `El costo de ${name} supera el máximo admitido.`)
+        validate(acquiredCost <= maxMoney && cost <= maxMoney, text('purchases.cost_for_v1_exceeds_the_allowed_maximum', { v1: name }))
         const updated = inventory.updateStock(itemId, stock, cost, true)
         const movement = inventory.recordMovement('restock', before, updated, `Recepción del pedido #${id}`, acquiredCost,
           `purchase:${key}:${itemId}`)
@@ -210,12 +211,12 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
   function settle(input) {
     return change(input, 'settle', (order, key) => {
       const kind = input.kind
-      validate(['payment', 'shipping', 'refund'].includes(kind), 'Elegí una operación válida.')
+      validate(['payment', 'shipping', 'refund'].includes(kind), text('purchases.choose_a_valid_operation'))
       let receiptId = null
       let total = kind === 'refund' ? order.refund : order.balance
       if (kind === 'shipping') {
         const receipt = repository.receipts(order.id).find(row => row.id === input.receiptId)
-        validate(receipt, 'Elegí una recepción válida.')
+        validate(receipt, text('purchases.choose_a_valid_receipt'))
         receiptId = receipt.id
         total = receipt.due
       }
@@ -227,8 +228,8 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
 
   function cancel(input) {
     return change(input, 'cancel', order => {
-      validate(['pending', 'partial'].includes(order.status), 'El pedido ya está cerrado. Las recepciones registradas se conservan.')
-      const reason = readText(input.reason, 'reason', 'el motivo', 250)
+      validate(['pending', 'partial'].includes(order.status), text('purchases.the_order_is_already_closed_recorded_receipts_are_retained'))
+      const reason = readText(input.reason, 'reason', text('cash.the_reason'), 250)
       const total = repository.lines(order.id).reduce((sum, row) => sum + lineTotal(row, row.received), 0)
       repository.cancelRemaining(order.id)
       repository.updateOrder(order.id, order.note, total, order.received ? 'received' : 'canceled')
@@ -238,15 +239,15 @@ function createPurchasesService(database, repository, inventory, catalog, cash) 
 
   function orders(input = {}) {
     return resultOf(() => transaction(database, () => {
-      validate(input && typeof input === 'object' && !Array.isArray(input), 'El filtro de compras no es válido.')
+      validate(input && typeof input === 'object' && !Array.isArray(input), text('purchases.invalid_purchase_filter'))
       const period = input.from !== undefined || input.to !== undefined ? localPeriod(input) : { start: '0001-01-01', end: '9999-01-01' }
-      const before = readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, 'La página no es válida.')
-      const supplierId = input.supplierId == null ? null : readId(input.supplierId, undefined, 'El proveedor no es válido.')
-      const query = readText(input.query ?? '', undefined, 'la búsqueda', 120, false).replace(/^#/, '')
+      const before = readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, text('common.invalid_page'))
+      const supplierId = input.supplierId == null ? null : readId(input.supplierId, undefined, text('purchases.invalid_supplier'))
+      const query = readText(input.query ?? '', undefined, text('common.the_search_query'), 120, false).replace(/^#/, '')
       const status = input.status ?? ''
       const financial = input.financial ?? ''
       validate(['', 'pending', 'partial', 'received', 'canceled'].includes(status) && ['', 'pending', 'paid', 'refund'].includes(financial),
-        'Elegí filtros válidos.')
+        text('purchases.choose_valid_filters'))
       const rows = repository.orders({ ...period, before, supplierId, status, query, financial })
       return { rows: rows.slice(0, 40).map(orderView), hasMore: rows.length > 40 }
     }, false))

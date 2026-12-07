@@ -8,12 +8,13 @@ function createDashboardRepository(database) {
   `)
   const lines = database.prepare(`
     SELECT l.sale_id AS saleId, i.product_id AS productId, l.product_name AS name, l.category_name AS category,
+      l.combo_snapshot IS NOT NULL AS bundle,
       l.quantity_units AS quantity, l.subtotal_cents AS subtotal, l.cost_cents AS cost
     FROM sale_lines l JOIN sales s ON s.id = l.sale_id JOIN inventory_items i ON i.id = l.item_id
     WHERE s.created_at >= ? AND s.created_at < ? AND s.canceled_at IS NULL ORDER BY l.sale_id, l.id
   `)
   const payments = exact(database.prepare(`
-    SELECT p.method, p.payment_method_name AS methodName, b.kind, SUM(p.amount_cents) AS amount
+    SELECT p.method, MAX(p.payment_method_id) AS methodId, p.payment_method_name AS methodName, b.kind, SUM(p.amount_cents) AS amount
     FROM sale_payments p JOIN sale_payment_batches b ON b.id = p.batch_id
     WHERE p.created_at >= ? AND p.created_at < ? GROUP BY p.method, p.payment_method_name, b.kind
   `))

@@ -6,6 +6,20 @@
   --muted: #52617a;
   --line: #e0e7f3;
   --line-strong: #b8c4d6;
+  --surface: #fff;
+  --surface-soft: #f6f8fc;
+  --radius-control: 8px;
+  --radius-panel: 14px;
+  --content-width: 1220px;
+  --shadow-panel: 0 1px 2px #17243c08;
+  --shadow-raised: 0 10px 30px #17243c14;
+  --positive: #176444;
+  --positive-soft: #eaf6ef;
+  --negative: #a4212d;
+  --negative-soft: #fceff0;
+  --warning: #774815;
+  --warning-soft: #fff5df;
+  --motion: 150ms;
 }
 
 :root, [data-theme='blue'] {
@@ -34,9 +48,11 @@
 
 body {
   margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
 }
 
-button, input {
+button, input, select, textarea {
   font: inherit;
 }
 
@@ -45,7 +61,22 @@ input::placeholder, textarea::placeholder {
   opacity: 1;
 }
 
-button:focus-visible, input:focus-visible {
+:is(button, input, select, textarea, summary, a):focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
+}
+
+button { transition: background-color var(--motion), color var(--motion), border-color var(--motion), box-shadow var(--motion); }
+:is(button, input, select, textarea):disabled { cursor: default; }
+
+.main-content > :not(.workspace-business), .access-card,
+:is(.inventory-notice, .inventory-error, .access-notice, .access-error)[role] {
+  animation: appear var(--motion) ease-out both;
+}
+
+@keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce), print {
+  :root { --motion: 0ms; }
+  *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
 }

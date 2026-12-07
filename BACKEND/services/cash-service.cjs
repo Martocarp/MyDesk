@@ -1,3 +1,4 @@
+const { text } = require('../utils/i18n.cjs')
 const { transaction } = require('../database/database.cjs')
 const { validate, readDecimal, readId, readText } = require('../validators/validation.cjs')
 const { resultOf } = require('../utils/commercial-errors.cjs')
@@ -34,8 +35,8 @@ function availableFunds(cash, capital) {
 function requireAvailableFunds(cash, capital, session, spend) {
   const active = sessionSummary(cash, session)
   const funds = availableFunds(cash, capital)
-  if (spend.cash) validate(spend.cash <= funds.physical && spend.cash <= active.expected, 'El efectivo disponible en Caja es insuficiente.')
-  if (spend.transfer) validate(spend.transfer <= funds.virtual, 'El saldo virtual disponible es insuficiente.')
+  if (spend.cash) validate(spend.cash <= funds.physical && spend.cash <= active.expected, text('cash.insufficient_cash_available_in_the_register'))
+  if (spend.transfer) validate(spend.transfer <= funds.virtual, text('cash.insufficient_virtual_funds_available'))
 }
 
 function localDay() {
@@ -86,9 +87,9 @@ function createCashService(database, cash) {
   function initializeCapital(input) {
     return resultOf(() => transaction(database, () => {
       const state = capitalRepository.getState()
-      validate(state, 'Primero configurá el comercio.')
+      validate(state, text('access.set_up_the_business_first'))
       if (state.initialized) return capitalRepository.get() ?? null
-      validate(['zero', 'existing'].includes(input?.capitalMode), 'Elegí cómo querés iniciar Caja.')
+      validate(['zero', 'existing'].includes(input?.capitalMode), text('cash.choose_how_to_initialize_cash'))
       const capital = readCapital(input)
       validate(capital.ok, capital.message, capital.field)
       capitalRepository.add(capital.data)
@@ -100,9 +101,9 @@ function createCashService(database, cash) {
   function getPeriod(input) {
     return resultOf(() => transaction(database, () => {
       const { start, end } = localPeriod(input)
-      const before = input.before === undefined ? Number.MAX_SAFE_INTEGER : readId(input.before, undefined, 'La página no es válida.')
+      const before = input.before === undefined ? Number.MAX_SAFE_INTEGER : readId(input.before, undefined, text('common.invalid_page'))
       const sessionsBefore = input.sessionsBefore === undefined ? Number.MAX_SAFE_INTEGER
-        : readId(input.sessionsBefore, undefined, 'La página de sesiones no es válida.')
+        : readId(input.sessionsBefore, undefined, text('cash.invalid_sessions_page'))
       const sessions = cash.periodSessions(start, end, sessionsBefore)
       return { ...movementPage({ start, end }, before), flows: cash.periodFlows(start, end),
         sessions: sessions.slice(0, 30), hasMoreSessions: sessions.length > 30 }
@@ -112,8 +113,8 @@ function createCashService(database, cash) {
   function getDayMovements(input) {
     return resultOf(() => {
       const day = localDay()
-      validate(input?.day === day.start, 'Cambió el día. Volvé a consultar Caja.')
-      return movementPage(day, readId(input.before, undefined, 'La página no es válida.'))
+      validate(input?.day === day.start, text('cash.the_day_has_changed_refresh_cash'))
+      return movementPage(day, readId(input.before, undefined, text('common.invalid_page')))
     })
   }
 
@@ -125,11 +126,11 @@ function createCashService(database, cash) {
       if (existing) return existing.id
       capitalRepository.requireReady()
       const session = cash.getActive()
-      validate(session && session.id === input.sessionId, 'Abrí Caja o actualizá la sesión antes de trasladar dinero.')
+      validate(session && session.id === input.sessionId, text('cash.open_cash_or_refresh_the_session_before_transferring_money'))
       const from = input.from
-      validate(from === 'cash' || from === 'transfer', 'Elegí un origen válido.')
-      const amount = readDecimal(input.amount, 'amount', 'el importe del traslado', 2)
-      validate(amount > 0, 'Ingresá un importe mayor a cero.')
+      validate(from === 'cash' || from === 'transfer', text('cash.choose_a_valid_source'))
+      const amount = readDecimal(input.amount, 'amount', text('cash.the_transfer_amount'), 2)
+      validate(amount > 0, text('cash.enter_an_amount_greater_than_zero'))
       requireAvailableFunds(cash, capitalRepository.get(), session, { [from]: amount })
       const note = from === 'cash' ? 'Efectivo a transferencia' : 'Transferencia a efectivo'
       const entries = ['cash', 'transfer'].map(method => cash.recordMovement({ sessionId: session.id, method,
@@ -141,7 +142,7 @@ function createCashService(database, cash) {
   function listTransfers(input) {
     return resultOf(() => {
       const { start, end } = localPeriod(input)
-      const before = readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, 'La página no es válida.')
+      const before = readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, text('common.invalid_page'))
       const rows = cash.transfers(start, end, before)
       return { rows: rows.slice(0, 60), hasMore: rows.length > 60 }
     })
@@ -150,10 +151,10 @@ function createCashService(database, cash) {
   function openCash(input) {
     return resultOf(() => transaction(database, () => {
       capitalRepository.requireReady()
-      validate(!cash.getActive(), 'Ya hay una Caja abierta.')
-      const amount = readDecimal(input?.opening, 'opening', 'el efectivo inicial', 2)
+      validate(!cash.getActive(), text('cash.cash_is_already_open'))
+      const amount = readDecimal(input?.opening, 'opening', text('cash.the_opening_cash_amount'), 2)
       validate(amount <= Math.max(0, availableFunds(cash, capitalRepository.get()).physical),
-        'El efectivo inicial supera el saldo disponible del negocio.', 'opening')
+        text('cash.the_opening_cash_exceeds_the_business_s_available_balance'), 'opening')
       return sessionSummary(cash, cash.open(amount))
     }))
   }
@@ -165,23 +166,23 @@ function createCashService(database, cash) {
       const prior = cash.findMovement(sourceKey)
       checkRequest('cash-movement', sourceKey, input, prior)
       if (prior) {
-        validate(prior.sessionId === input.sessionId, 'El identificador de la operación ya se usó.')
+        validate(prior.sessionId === input.sessionId, text('common.the_operation_id_has_already_been_used'))
         return prior.id
       }
       const session = cash.getActive()
-      validate(session && session.id === input?.sessionId, 'La sesión de Caja cambió. Volvé a consultar Caja.')
+      validate(session && session.id === input?.sessionId, text('cash.the_cash_session_changed_refresh_cash'))
       const direction = Object.hasOwn(directions, input.concept) ? directions[input.concept] : 0
-      validate(direction, 'Elegí una clasificación válida.')
+      validate(direction, text('cash.choose_a_valid_classification'))
       const method = paymentMethods.find(input.method)
-      validate(method?.active, 'Elegí un medio de pago habilitado.')
-      validate(!['contribution', 'withdrawal'].includes(input.concept) || method.ledgerMethod === 'cash', 'Para aportes o retiros usá efectivo.')
-      const amount = readDecimal(input.amount, 'amount', 'el importe', 2)
-      validate(amount > 0, 'El importe debe ser mayor a cero.')
+      validate(method?.active, text('cash.choose_an_enabled_payment_method'))
+      validate(!['contribution', 'withdrawal'].includes(input.concept) || method.ledgerMethod === 'cash', text('cash.use_cash_for_contributions_or_withdrawals'))
+      const amount = readDecimal(input.amount, 'amount', text('cash.the_amount'), 2)
+      validate(amount > 0, text('cash.the_amount_must_be_greater_than_zero'))
       if (direction === -1) {
-        validate(['cash', 'transfer'].includes(method.ledgerMethod), 'Elegí un medio con saldo disponible.')
+        validate(['cash', 'transfer'].includes(method.ledgerMethod), text('cash.choose_a_payment_method_with_available_funds'))
         requireAvailableFunds(cash, capitalRepository.get(), session, { [method.ledgerMethod]: amount })
       }
-      const note = readText(input.note ?? '', 'note', 'el motivo', 250)
+      const note = readText(input.note ?? '', 'note', text('cash.the_reason'), 250)
       return cash.recordMovement({ sessionId: session.id, method: method.ledgerMethod, methodId: method.id, methodName: method.name,
         direction, concept: input.concept, amount, note, sourceKey })
     }))
@@ -191,31 +192,31 @@ function createCashService(database, cash) {
     return resultOf(() => transaction(database, () => {
       capitalRepository.requireReady()
       const session = cash.getActive()
-      validate(session && session.id === input?.sessionId, 'La sesión de Caja cambió. Volvé a consultar Caja.')
+      validate(session && session.id === input?.sessionId, text('cash.the_cash_session_changed_refresh_cash'))
       const { expected } = sessionSummary(cash, session)
-      validate(expected === input.expected, 'Los movimientos de efectivo cambiaron. Revisá el arqueo de nuevo.')
-      const counted = readDecimal(input.counted, 'counted', 'el efectivo contado', 2)
+      validate(expected === input.expected, text('cash.cash_movements_have_changed_review_the_reconciliation_again'))
+      const counted = readDecimal(input.counted, 'counted', text('cash.the_counted_cash'), 2)
       const difference = counted - expected
       const physical = availableFunds(cash, capitalRepository.get()).physical
       validate(difference >= 0 || physical + difference >= 0,
-        'La diferencia supera el efectivo del negocio. Revisá la apertura y los movimientos antes de cerrar.', 'counted')
-      const note = readText(input.note ?? '', 'note', 'la observación de la diferencia', 250, counted !== expected)
+        text('cash.the_discrepancy_exceeds_the_business_s_cash_review_the_opening_and_movement'), 'counted')
+      const note = readText(input.note ?? '', 'note', text('cash.the_discrepancy_note'), 250, counted !== expected)
       return sessionSummary(cash, cash.close(session.id, expected, counted, note))
     }))
   }
 
   function getSession(input) {
     return resultOf(() => transaction(database, () => {
-      const id = readId(input?.sessionId, undefined, 'La sesión de Caja no es válida.')
+      const id = readId(input?.sessionId, undefined, text('cash.invalid_cash_session'))
       const session = cash.getSession(id)
-      validate(session, 'La sesión de Caja ya no está disponible.')
-      const before = readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, 'La página no es válida.')
+      validate(session, text('cash.the_cash_session_is_no_longer_available'))
+      const before = readId(input.before ?? Number.MAX_SAFE_INTEGER, undefined, text('common.invalid_page'))
       return { session: sessionSummary(cash, session), movements: cash.listMovements(id, before) }
     }, false))
   }
 
   function listSessions(before) {
-    return resultOf(() => cash.listSessions(readId(before, undefined, 'La página no es válida.')))
+    return resultOf(() => cash.listSessions(readId(before, undefined, text('common.invalid_page'))))
   }
 
   return { getCash, initializeCapital, getDayMovements, getPeriod, openCash, addMovement, closeCash, getSession, listSessions, transfer, listTransfers }

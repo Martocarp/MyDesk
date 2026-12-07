@@ -6,9 +6,22 @@
 
 .app-modal-content form { min-height: 0; }
 .app-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.app-modal-controls { display: flex; align-items: flex-start; gap: 8px; flex: none; }
 .app-modal .app-modal-header h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
 .app-modal-close { font-size: 22px; line-height: 1; flex: none; }
-.app-modal-discard { padding: 12px 24px; background: #fff5df; color: #774815; }
+.app-modal-discard { padding: 12px 24px; background: var(--warning-soft); color: var(--warning); }
 .app-modal-discard p { margin: 0 0 8px; }
 .app-modal-discard > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .app-modal-content[inert] { opacity: 0.5; }
+.app-modal[open] { box-shadow: var(--shadow-raised); animation: dialog-appear var(--motion) ease-out both; }
+.app-modal[open]::backdrop { animation: appear var(--motion) ease-out both; }
+.app-modal[data-closing] { animation: dialog-dismiss var(--motion) ease-in both; }
+.app-modal[data-closing]::backdrop { animation: backdrop-dismiss var(--motion) ease-in both; }
+.app-modal[data-closing] .app-modal-content { opacity: 1; }
+
+@keyframes dialog-appear {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes dialog-dismiss { to { opacity: 0; transform: translateY(5px); } }
+@keyframes backdrop-dismiss { to { opacity: 0; } }

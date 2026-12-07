@@ -1,3 +1,4 @@
+const { text } = require('../utils/i18n.cjs')
 const { readDecimal, validate } = require('../validators/validation.cjs')
 const { resultOf } = require('../utils/commercial-errors.cjs')
 
@@ -9,10 +10,10 @@ function openingAmount(value, field, label) {
 function readCapital(input) {
   return resultOf(() => {
     const mode = input?.capitalMode ?? 'zero'
-    validate(mode === 'zero' || mode === 'existing', 'Elegí cómo querés iniciar el negocio.')
+    validate(mode === 'zero' || mode === 'existing', text('business_capital.choose_how_to_initialize_the_business'))
     return mode === 'zero' ? { physical: 0, virtual: 0 } : {
-      physical: openingAmount(input.capitalCash, 'capitalCash', 'el dinero en efectivo'),
-      virtual: openingAmount(input.capitalVirtual, 'capitalVirtual', 'el dinero virtual'),
+      physical: openingAmount(input.capitalCash, 'capitalCash', text('business_capital.the_cash_amount')),
+      virtual: openingAmount(input.capitalVirtual, 'capitalVirtual', text('business_capital.the_virtual_funds')),
     }
   })
 }
@@ -26,7 +27,7 @@ function createCapitalRepository(database) {
     add: capital => insert.run(capital.physical, capital.virtual),
     get: () => find.get(),
     getState: () => state.get(),
-    requireReady: () => validate(state.get()?.initialized, 'Configurá el capital inicial desde Caja antes de continuar.'),
+    requireReady: () => validate(state.get()?.initialized, text('business_capital.set_up_initial_capital_in_cash_before_continuing')),
     markReady: () => markReady.run(),
   }
 }

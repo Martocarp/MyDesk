@@ -19,3 +19,5 @@
   .purchase-filters > .inventory-field:first-child { flex-basis: 100%; max-width: none; }
   .purchase-filters > .inventory-filter { flex: 1 1 122px; }
 }
+.purchase-card { transition: border-color var(--motion), box-shadow var(--motion); }
+.purchase-card:is(:hover, :focus-within) { border-color: var(--line-strong); box-shadow: var(--shadow-panel); }

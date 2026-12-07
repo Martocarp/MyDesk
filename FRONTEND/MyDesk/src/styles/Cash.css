@@ -91,6 +91,8 @@
   background: linear-gradient(145deg, #fff, color-mix(in srgb, var(--accent-soft) 54%, white));
 }
 .cash-balance > div { min-width: 0; }
+.cash-note-icon { position: relative; width: 18px; height: 12px; border: 1.5px solid; border-radius: 3px; }
+.cash-note-icon::after { position: absolute; inset: 2px 5px; border: 1.5px solid; border-radius: 50%; content: ''; }
 .cash-balance h2 { margin: 0 0 3px; font-size: clamp(13px, 2.2cqw, 19px); overflow-wrap: anywhere; }
 .cash-balance strong { font-size: clamp(17px, 3.5cqw, 34px); }
 .cash-icon, .cash-metric-icon {
@@ -105,11 +107,11 @@
   font-size: 23px;
   font-weight: 700;
 }
-.cash-card-note { margin: 8px 0 0; color: #774815; font-size: 13px; overflow-wrap: anywhere; }
+.cash-card-note { margin: 8px 0 0; color: var(--warning); font-size: 13px; overflow-wrap: anywhere; }
 .cash-section-heading { margin-bottom: 14px; }
 .cash-section-heading h2, .cash-section-heading p { margin: 0; }
 .cash-section-heading p { margin-top: 3px; }
-.cash-status-open { background: #eaf6ef; color: #176444; border-color: #cce7d6; }
+.cash-status-open { background: var(--positive-soft); color: var(--positive); border-color: #cce7d6; }
 .cash-metrics {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -120,10 +122,10 @@
 .cash-metrics dt { margin-top: 6px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .cash-metrics dd { margin: 4px 0 0; font-size: clamp(14px, 2.2cqw, 22px); font-weight: 750; }
 .cash-metric-icon { width: 28px; height: 28px; border-radius: 8px; font-size: 17px; }
-.cash-positive, .cash-metrics [data-tone="positive"] dd { color: #176444; }
-.cash-negative, .cash-metrics [data-tone="negative"] dd { color: #a4212d; }
-.cash-metrics [data-tone="positive"] .cash-metric-icon { background: #eaf6ef; color: #176444; }
-.cash-metrics [data-tone="negative"] .cash-metric-icon { background: #fceff0; color: #a4212d; }
+.cash-positive, .cash-metrics [data-tone="positive"] dd { color: var(--positive); }
+.cash-negative, .cash-metrics [data-tone="negative"] dd { color: var(--negative); }
+.cash-metrics [data-tone="positive"] .cash-metric-icon { background: var(--positive-soft); color: var(--positive); }
+.cash-metrics [data-tone="negative"] .cash-metric-icon { background: var(--negative-soft); color: var(--negative); }
 .cash-metrics [data-tone="accent"] { background: var(--accent-soft); }
 .cash-metrics [data-tone="accent"] dt, .cash-metrics [data-tone="accent"] dd { color: var(--accent); }
 .cash-table-scroll { overflow-x: auto; }

@@ -1,5 +1,7 @@
+import { t, message, useLanguage, display, responseMessage } from '../i18n/language.js'
 import { useRef, useState } from 'react'
 import { presentationText } from '../utils/inventory-presentation.js'
+import { formatLabel } from '../i18n/labels.js'
 import { parseDecimal } from '../validators/form-values.js'
 
 const money = (value) => value.toFixed(2).replace('.', ',')
@@ -13,6 +15,7 @@ function calculatePrice(cost, margin) {
 }
 
 function Field({ name, label, draft, change, error, numeric, maxLength, placeholder, required, autoFocus }) {
+  useLanguage()
   return (
     <label className="inventory-field">
       {label}
@@ -24,13 +27,14 @@ function Field({ name, label, draft, change, error, numeric, maxLength, placehol
 }
 
 function Choice({ name, label, options, value, error, change, addLabel, optional }) {
+  useLanguage()
   return (
     <label className="inventory-field">
       {label}
       <select name={name} value={value} required={!optional} aria-invalid={error === name}
         onChange={(event) => change(name, event.target.value)}>
-        <option value="">{optional ? 'Sin formato' : 'Seleccioná una opción'}</option>
-        {options.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+        <option value="">{optional ? t('inventoryproductform.no_format') : t('inventoryproductform.select_an_option')}</option>
+        {options.map(option => <option key={option.id} value={option.id}>{name === 'formatId' ? formatLabel(option) : option.name}</option>)}
         <option value="new">{addLabel}</option>
       </select>
     </label>
@@ -38,6 +42,7 @@ function Choice({ name, label, options, value, error, change, addLabel, optional
 }
 
 export default function InventoryProductForm({ options, product, categoryId, onSave, onCancel, onBusy }) {
+  useLanguage()
   const [draft, setDraft] = useState(() => ({
     sku: product?.sku ?? '', name: product?.name ?? '', brand: product?.brand ?? '',
     cost: product ? money(product.cost) : '', price: product ? money(product.price) : '',
@@ -56,8 +61,8 @@ export default function InventoryProductForm({ options, product, categoryId, onS
   const reference = parseDecimal(draft.formatReference, 3)
   const marginPrice = calculatePrice(cost, parseDecimal(draft.margin, 2, { signed: true, digits: 9 }))
   const price = draft.priceMode === 'price' ? parseDecimal(draft.price, 2) : marginPrice
-  const selectedFormat = draft.formatId === 'new' ? draft.formatName.trim().replace(/\s+/gu, ' ').toLocaleUpperCase('es')
-    : options.formats.find(format => String(format.id) === draft.formatId)?.name
+  const selectedFormat = draft.formatId === 'new' ? { name: draft.formatName.trim().replace(/\s+/gu, ' ').toLocaleUpperCase('es') }
+    : options.formats.find(format => String(format.id) === draft.formatId)
   const preview = presentationText(selectedFormat, reference / 1000)
   const margin = price > 0 && cost !== null ? money((price - cost) / price * 100) : ''
   const needsReason = product && cost !== null && stock !== null &&
@@ -81,20 +86,20 @@ export default function InventoryProductForm({ options, product, categoryId, onS
     if (busy) return
     const form = event.currentTarget
     const invalid = [
-      [!draft.name.trim(), 'name', 'Completá el nombre.'],
-      [cost === null, 'cost', 'Ingresá un costo válido desde cero, con hasta dos decimales.'],
-      [price === null && draft.priceMode === 'price', 'price', 'Ingresá un precio válido desde cero, con hasta dos decimales.'],
-      [price === null && draft.priceMode === 'margin', 'margin', 'Ingresá un margen inferior al 100 % que produzca un precio válido.'],
-      [stock === null, 'stock', 'Ingresá un stock válido desde cero, con hasta tres decimales.'],
-      [minimumStock === null, 'minimumStock', 'Ingresá un stock mínimo válido desde cero, con hasta tres decimales.'],
-      [draft.categoryId === 'new' && !draft.categoryName.trim(), 'categoryName', 'Completá el nombre de la categoría.'],
-      [draft.formatId === 'new' && !draft.formatName.trim(), 'formatName', 'Completá el nombre del formato.'],
-      [draft.formatReference.trim() && (!reference || !draft.formatId), 'formatReference', 'Elegí un formato e ingresá una referencia mayor a cero, con hasta tres decimales.'],
-      [needsReason && !draft.reason.trim(), 'reason', 'Completá el motivo del ajuste.'],
+      [!draft.name.trim(), 'name', message('inventoryproductform.enter_the_name')],
+      [cost === null, 'cost', message('inventorymovement.enter_a_valid_nonnegative_cost_with_up_to_two_decimal_places')],
+      [price === null && draft.priceMode === 'price', 'price', message('inventoryproductform.enter_a_valid_nonnegative_price_with_up_to_two_decimal_places')],
+      [price === null && draft.priceMode === 'margin', 'margin', message('inventoryproductform.enter_a_margin_below_100_that_produces_a_valid_price')],
+      [stock === null, 'stock', message('inventoryproductform.enter_a_valid_nonnegative_stock_quantity_with_up_to_three_decimal_places')],
+      [minimumStock === null, 'minimumStock', message('inventoryproductform.enter_a_valid_nonnegative_minimum_stock_with_up_to_three_decimal_places')],
+      [draft.categoryId === 'new' && !draft.categoryName.trim(), 'categoryName', message('inventoryeditor.enter_the_category_name')],
+      [draft.formatId === 'new' && !draft.formatName.trim(), 'formatName', message('inventoryproductform.enter_the_format_name')],
+      [draft.formatReference.trim() && (!reference || !draft.formatId), 'formatReference', message('inventoryproductform.choose_a_format_and_enter_a_reference_greater_than_zero_with_up_to_three_de')],
+      [needsReason && !draft.reason.trim(), 'reason', message('inventoryproductform.enter_the_adjustment_reason')],
     ].find(([condition]) => condition)
     if (invalid) {
-      const [, field, message] = invalid
-      setError({ field, message })
+      const [, field, validationMessage] = invalid
+      setError({ field, message: validationMessage })
       form.elements.namedItem(field)?.focus()
       return
     }
@@ -120,7 +125,7 @@ export default function InventoryProductForm({ options, product, categoryId, onS
         if (field) requestAnimationFrame(() => form.elements.namedItem(field)?.focus())
       }
     } catch {
-      setError({ message: 'No se pudo guardar el producto. Volvé a intentar.' })
+      setError({ message: message('inventoryproductform.could_not_save_the_product_try_again') })
     } finally {
       setBusy(false)
       onBusy?.(false)
@@ -128,46 +133,42 @@ export default function InventoryProductForm({ options, product, categoryId, onS
   }
 
   const fields = { draft, change, error: error?.field }
-  const name = <Field key="name" {...fields} name="name" label="Nombre" placeholder="Ingresá el nombre" maxLength={120} required autoFocus={Boolean(product)} />
-  const sku = <Field key="sku" {...fields} name="sku" label="Código (opcional)" maxLength={64} placeholder="Automático si lo dejás vacío" />
+  const name = <Field key="name" {...fields} name="name" label={t('common.name')} placeholder={t('common.enter_the_name')} maxLength={120} required autoFocus={Boolean(product)} />
+  const sku = <Field key="sku" {...fields} name="sku" label={t('inventoryproductform.code_optional')} maxLength={64} placeholder={t('inventorycombos.generated_automatically_if_left_blank')} />
   return (
     <form className="inventory-product-form" onSubmit={submit} aria-busy={busy}>
       <div className="inventory-dialog-body">
         <fieldset className="inventory-fields" disabled={busy}>
           {product ? [sku, name] : [name, sku]}
-          <Field {...fields} name="brand" label="MARCA" placeholder="Ingresá la marca" maxLength={80} />
-          <Field {...fields} name="cost" label="Costo unitario" placeholder="0,00" numeric maxLength={13} required />
+          <Field {...fields} name="brand" label={t('inventoryproductform.brand')} placeholder={t('inventoryproductform.enter_the_brand')} maxLength={80} />
+          <Field {...fields} name="cost" label={t('common.unit_cost')} placeholder="0,00" numeric maxLength={13} required />
           <Field {...fields} draft={draft.priceMode === 'margin' ? { price: price === null ? '' : money(price / 100) } : draft}
-            name="price" label="Precio de venta" placeholder="0,00" numeric maxLength={13} required={draft.priceMode === 'price'} />
+            name="price" label={t('inventoryproductform.selling_price')} placeholder="0,00" numeric maxLength={13} required={draft.priceMode === 'price'} />
           <Field {...fields} draft={{ margin: draft.priceMode === 'margin' ? draft.margin : margin }}
-            name="margin" label="Margen sobre venta (%)" placeholder="Ingresá el porcentaje" numeric maxLength={13} />
-          <Field {...fields} name="stock" label="Stock" placeholder="0" numeric maxLength={14} required />
-          <Field {...fields} name="minimumStock" label="Stock mínimo" placeholder="0" numeric maxLength={14} required />
-          <Choice name="categoryId" label="Categoría" value={draft.categoryId} error={error?.field} change={change}
+            name="margin" label={t('inventoryproductform.sales_margin')} placeholder={t('inventoryproductform.enter_the_percentage')} numeric maxLength={13} />
+          <Field {...fields} name="stock" label={t('common.stock')} placeholder="0" numeric maxLength={14} required />
+          <Field {...fields} name="minimumStock" label={t('inventoryproductform.minimum_stock')} placeholder="0" numeric maxLength={14} required />
+          <Choice name="categoryId" label={t('inventoryproductform.category')} value={draft.categoryId} error={error?.field} change={change}
             options={options.categories.filter(category => category.active || String(category.id) === draft.categoryId)}
-            addLabel="Crear categoría…" />
-          {draft.categoryId === 'new' && <Field {...fields} name="categoryName" label="Nombre de la nueva categoría" placeholder="Ingresá el nombre de la categoría" maxLength={100} required />}
-          <Choice name="formatId" label="Formato" value={draft.formatId} error={error?.field} change={change}
-            options={options.formats} addLabel="Crear formato…" optional={Boolean(product && !product.formatId)} />
-          {draft.formatId === 'new' && <Field {...fields} name="formatName" label="Nombre del nuevo formato" placeholder="Ingresá el nombre del formato" maxLength={40} required />}
-          <Field {...fields} name="formatReference" label="Referencia del formato (opcional)" placeholder="Ingresá la referencia" numeric maxLength={14} />
+            addLabel={t('inventoryproductform.create_category')} />
+          {draft.categoryId === 'new' && <Field {...fields} name="categoryName" label={t('inventoryproductform.new_category_name')} placeholder={t('inventoryeditor.enter_the_category_name_2')} maxLength={100} required />}
+          <Choice name="formatId" label={t('inventoryproductform.format')} value={draft.formatId} error={error?.field} change={change}
+            options={options.formats} addLabel={t('inventoryproductform.create_format')} optional={Boolean(product && !product.formatId)} />
+          {draft.formatId === 'new' && <Field {...fields} name="formatName" label={t('inventoryproductform.new_format_name')} placeholder={t('inventoryproductform.enter_the_format_name_2')} maxLength={40} required />}
+          <Field {...fields} name="formatReference" label={t('inventoryproductform.format_reference_optional')} placeholder={t('inventoryproductform.enter_the_reference')} numeric maxLength={14} />
           <p className="inventory-help inventory-field-wide">
-            {preview && <><strong>Presentación</strong> · {preview}<br /></>}
-            La referencia describe la presentación. El stock y el precio se cargan por separado.
-          </p>
+            {preview && <><strong>{t('inventoryproductform.presentation')}</strong> · {preview}<br /></>}{t('inventoryproductform.the_reference_describes_the_presentation_stock_and_price_are_entered_separa')}</p>
           {needsReason && (
-            <label className="inventory-field inventory-field-wide">
-              Motivo del ajuste
-              <textarea name="reason" value={draft.reason} onChange={(event) => change('reason', event.target.value)}
-                aria-invalid={error?.field === 'reason'} placeholder="Escribí el motivo del ajuste" rows={2} maxLength={250} required />
+            <label className="inventory-field inventory-field-wide">{t('inventoryproductform.adjustment_reason')}<textarea name="reason" value={draft.reason} onChange={(event) => change('reason', event.target.value)}
+                aria-invalid={error?.field === 'reason'} placeholder={t('inventoryproductform.enter_the_adjustment_reason_2')} rows={2} maxLength={250} required />
             </label>
           )}
         </fieldset>
-        {error && <p className="inventory-error" role="alert">{error.message}</p>}
+        {error && <p className="inventory-error" role="alert">{display(responseMessage(error))}</p>}
       </div>
       <footer className="inventory-dialog-footer">
-        <button type="button" className="inventory-secondary" disabled={busy} onClick={onCancel}>{product ? 'Cancelar' : 'Volver a Inventario'}</button>
-        <button type="submit" className="primary-button" disabled={busy}>{busy ? 'Guardando…' : 'Guardar producto'}</button>
+        <button type="button" className="inventory-secondary" disabled={busy} onClick={onCancel}>{product ? t('common.cancel') : t('inventoryproductform.back_to_inventory')}</button>
+        <button type="submit" className="primary-button" disabled={busy}>{busy ? t('common.saving') : t('inventoryproductform.save_product')}</button>
       </footer>
     </form>
   )

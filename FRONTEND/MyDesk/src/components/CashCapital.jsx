@@ -1,9 +1,11 @@
+import { message, t, useLanguage, display, responseMessage } from '../i18n/language.js'
 import { useState } from 'react'
 import Modal from './Modal.jsx'
 import { money } from '../utils/commercial.js'
 import { parseDecimal } from '../validators/form-values.js'
 
 export default function CashCapital({ onClose, onSaved }) {
+  useLanguage()
   const [mode, setMode] = useState('zero')
   const [virtual, setVirtual] = useState('')
   const [physical, setPhysical] = useState('')
@@ -17,7 +19,7 @@ export default function CashCapital({ onClose, onSaved }) {
     event.preventDefault()
     if (busy) return
     if (!valid) {
-      setError('Ingresá importes desde cero, con hasta dos decimales.')
+      setError(message('cashcapital.enter_nonnegative_amounts_with_up_to_two_decimal_places'))
       return
     }
     setBusy(true)
@@ -25,47 +27,45 @@ export default function CashCapital({ onClose, onSaved }) {
     try {
       const result = await window.mydesk.initializeCashCapital({ capitalMode: mode, capitalVirtual: virtual, capitalCash: physical })
       if (result.ok) onSaved()
-      else setError(result.message)
+      else setError(responseMessage(result))
     } catch {
-      setError('No se pudo configurar el capital inicial. Volvé a intentar.')
+      setError(message('cashcapital.could_not_set_up_initial_capital_try_again'))
     } finally {
       setBusy(false)
     }
   }
 
-  return <Modal title="¡Bienvenido a Caja!" busy={busy} warnOnChanges onClose={onClose}
-    subtitle={<p className="inventory-meta">Antes de comenzar, necesitamos conocer el dinero disponible de tu negocio.</p>}>
+  return <Modal title={t('cashcapital.welcome_to_cash')} busy={busy} warnOnChanges onClose={onClose}
+    subtitle={<p className="inventory-meta">{t('cashcapital.before_getting_started_we_need_to_know_your_business_s_available_funds')}</p>}>
     {requestClose => <form onSubmit={submit} aria-busy={busy}>
       <div className="inventory-dialog-body">
-        <fieldset className="inventory-fields" disabled={busy} aria-label="Capital inicial">
+        <fieldset className="inventory-fields" disabled={busy} aria-label={t('cashcapital.initial_capital')}>
           {[
-            ['zero', 'Empezar desde cero', 'Empezá con $0 en efectivo y dinero virtual.'],
-            ['existing', 'Ya tengo un capital', 'Indicá cuánto dinero tenés disponible.'],
+            ['zero', t('cashcapital.start_from_zero'), t('cashcapital.start_with_0_in_cash_and_virtual_funds')],
+            ['existing', t('cashcapital.i_already_have_capital'), t('cashcapital.enter_the_funds_you_have_available')],
           ].map(([value, title, description]) => <label className="cash-capital-option" key={value}>
             <input type="radio" name="capitalMode" value={value} checked={mode === value} autoFocus={value === 'zero'}
               onChange={() => { setMode(value); setError('') }} />
             <span><strong>{title}</strong><small>{description}</small></span>
           </label>)}
           {mode === 'existing' && <>
-            <label className="inventory-field">Dinero virtual
-              <input name="capitalVirtual" inputMode="decimal" maxLength={13} placeholder="0,00" value={virtual}
+            <label className="inventory-field">{t('cashcapital.virtual_funds')}<input name="capitalVirtual" inputMode="decimal" maxLength={13} placeholder="0,00" value={virtual}
                 aria-invalid={virtualCents === null} onChange={event => { setVirtual(event.target.value); setError('') }} />
             </label>
-            <label className="inventory-field">Dinero en efectivo
-              <input name="capitalCash" inputMode="decimal" maxLength={13} placeholder="0,00" value={physical}
+            <label className="inventory-field">{t('cashcapital.cash_on_hand')}<input name="capitalCash" inputMode="decimal" maxLength={13} placeholder="0,00" value={physical}
                 aria-invalid={physicalCents === null} onChange={event => { setPhysical(event.target.value); setError('') }} />
             </label>
           </>}
         </fieldset>
         <output className="cash-capital-total">
-          <span>Capital inicial total</span>
+          <span>{t('cashcapital.total_initial_capital')}</span>
           <strong>{valid ? money(mode === 'zero' ? 0 : virtualCents + physicalCents) : '—'}</strong>
         </output>
-        {error && <p className="inventory-error" role="alert">{error}</p>}
+        {error && <p className="inventory-error" role="alert">{display(error)}</p>}
       </div>
       <footer className="inventory-dialog-footer">
-        <button type="button" className="inventory-secondary" disabled={busy} onClick={requestClose}>Ahora no</button>
-        <button type="submit" className="primary-button" disabled={busy}>{busy ? 'Guardando…' : 'Confirmar y comenzar'}</button>
+        <button type="button" className="inventory-secondary" disabled={busy} onClick={requestClose}>{t('cashcapital.not_now')}</button>
+        <button type="submit" className="primary-button" disabled={busy}>{busy ? t('common.saving') : t('cashcapital.confirm_and_start')}</button>
       </footer>
     </form>}
   </Modal>

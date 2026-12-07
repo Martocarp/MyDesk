@@ -1,3 +1,4 @@
+const { text } = require('../utils/i18n.cjs')
 const { parentPort, workerData } = require('node:worker_threads')
 const { DatabaseSync } = require('node:sqlite')
 const { createDashboardRepository } = require('../repositories/dashboard-repository.cjs')
@@ -11,6 +12,6 @@ parentPort.on('message', ({ id, input }) => {
   try {
     parentPort.postMessage({ id, result: getDashboard(input) })
   } catch {
-    parentPort.postMessage({ id, result: { ok: false, message: 'No se pudo consultar el período. Volvé a intentar.' } })
+    parentPort.postMessage({ id, result: { ok: false, message: text('dashboard.could_not_load_the_period_try_again') } })
   }
 })

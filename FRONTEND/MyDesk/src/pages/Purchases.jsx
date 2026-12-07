@@ -1,3 +1,4 @@
+import { t, message, useLanguage, display, responseMessage } from '../i18n/language.js'
 import { useEffect, useState } from 'react'
 import PurchaseAction from '../components/PurchaseAction.jsx'
 import PurchaseDetail from '../components/PurchaseDetail.jsx'
@@ -8,6 +9,7 @@ import '../styles/Commercial.css'
 import '../styles/Purchases.css'
 
 export default function Purchases() {
+  useLanguage()
   const [tab, setTab] = useState('orders')
   const [options, setOptions] = useState(null)
   const [version, setVersion] = useState(0)
@@ -21,7 +23,7 @@ export default function Purchases() {
   useEffect(() => {
     let current = true
     window.mydesk.getPurchaseOptions().then(data => { if (current) setOptions(data) })
-      .catch(() => { if (current) setError('No se pudieron cargar los proveedores y productos.') })
+      .catch(() => { if (current) setError(message('purchases.could_not_load_suppliers_and_products')) })
     return () => { current = false }
   }, [version])
 
@@ -33,7 +35,7 @@ export default function Purchases() {
   function saved(order) {
     setAction(null)
     setEditor(null)
-    setNotice(`Pedido #${order.id} actualizado.`)
+    setNotice(message('purchases.order_v1_updated', { v1: order.id }))
     setDetail(order.id)
     refresh()
   }
@@ -43,27 +45,27 @@ export default function Purchases() {
     try {
       const result = await window.mydesk.getPurchase({ id })
       if (result.ok) { setDetail(id); setAction({ kind, order: result.data }) }
-      else setError(result.message)
-    } catch { setError('No se pudo abrir el pedido.') }
+      else setError(responseMessage(result))
+    } catch { setError(message('purchases.could_not_open_the_order')) }
   }
 
   if (editor) return <div className="commercial-layout purchase-layout"><PurchaseEditor options={options} order={editor.order}
     onSaved={saved} onClose={() => setEditor(null)} /></div>
 
   return <div className="commercial-layout purchase-layout">
-    <header className="inventory-header"><h1>Compras</h1>
-      {tab === 'orders' && <button type="button" className="primary-button" disabled={!options} onClick={() => setEditor({})}>Nuevo pedido</button>}</header>
-    <nav className="commercial-actions commercial-tabs" aria-label="Vistas de Compras">
-      {[['orders', 'Pedidos'], ['suppliers', 'Proveedores']].map(([id, label]) => <button type="button" key={id} aria-pressed={tab === id}
+    <header className="inventory-header"><h1>{t('common.purchases')}</h1>
+      {tab === 'orders' && <button type="button" className="primary-button" disabled={!options} onClick={() => setEditor({})}>{t('purchaseeditor.new_order')}</button>}</header>
+    <nav className="commercial-actions commercial-tabs" aria-label={t('purchases.purchase_views')}>
+      {[['orders', t('purchases.orders')], ['suppliers', t('purchases.suppliers')]].map(([id, label]) => <button type="button" key={id} aria-pressed={tab === id}
         className={tab === id ? 'primary-button' : 'inventory-secondary'} onClick={() => { setTab(id); setSupplier(null); setNotice('') }}>{label}</button>)}
     </nav>
-    {notice && <p role="status" className="inventory-notice">{notice}</p>}
-    {error && <p role="alert" className="inventory-error">{error} <button type="button" className="inventory-quiet" onClick={refresh}>Reintentar</button></p>}
+    {notice && <p role="status" className="inventory-notice">{display(notice)}</p>}
+    {error && <p role="alert" className="inventory-error">{display(error)} <button type="button" className="inventory-quiet" onClick={refresh}>{t('purchasepayments.retry')}</button></p>}
     {tab === 'suppliers' && (options ? <SupplierDirectory suppliers={options.suppliers} onRefresh={refresh}
-      onHistory={row => { setSupplier(row); setTab('orders') }} /> : !error && <p role="status">Cargando proveedores…</p>)}
+      onHistory={row => { setSupplier(row); setTab('orders') }} /> : !error && <p role="status">{t('purchases.loading_suppliers')}</p>)}
     {tab === 'orders' && <>
-      {supplier && <div className="commercial-actions"><strong>Pedidos de {supplier.name}</strong>
-        <button type="button" className="inventory-quiet" onClick={() => setSupplier(null)}>Ver todos</button></div>}
+      {supplier && <div className="commercial-actions"><strong>{t('purchases.orders_from') + ' '}{supplier.name}</strong>
+        <button type="button" className="inventory-quiet" onClick={() => setSupplier(null)}>{t('purchases.view_all')}</button></div>}
       <PurchaseList key={supplier?.id ?? 'all'} version={version} supplierId={supplier?.id}
         onSelect={setDetail} onCommand={command} />
     </>}

@@ -1,6 +1,8 @@
+import { t, message, useLanguage, display, responseMessage } from '../i18n/language.js'
 import { useEffect, useState } from 'react'
 
 export default function BackupSettings() {
+  useLanguage()
   const [configuration, setConfiguration] = useState(null)
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState(null)
@@ -11,7 +13,7 @@ export default function BackupSettings() {
       if (!current) return
       if (result.ok) setConfiguration(result.data)
       else setFeedback(result)
-    }).catch(() => { if (current) setFeedback({ ok: false, message: 'No se pudo consultar la configuración de respaldos.' }) })
+    }).catch(() => { if (current) setFeedback({ ok: false, message: message('backupsettings.could_not_load_backup_settings') }) })
     return () => { current = false }
   }, [])
 
@@ -25,12 +27,12 @@ export default function BackupSettings() {
       if (result.data.canceled) return
       if (action === 'setBackupDirectory') {
         setConfiguration(result.data)
-        setFeedback({ ok: true, message: 'Carpeta de respaldos actualizada.' })
+        setFeedback({ ok: true, message: message('backupsettings.backup_folder_updated') })
       } else if (action === 'createBackup') {
-        setFeedback({ ok: true, message: 'Respaldo guardado.' })
+        setFeedback({ ok: true, message: message('backupsettings.backup_saved') })
       }
     } catch {
-      setFeedback({ ok: false, message: 'No se pudo completar la operación.' })
+      setFeedback({ ok: false, message: message('backupsettings.could_not_complete_the_operation') })
     } finally {
       setBusy(false)
     }
@@ -38,17 +40,17 @@ export default function BackupSettings() {
 
   return (
     <section className="settings-panel" aria-labelledby="backup-heading">
-      <h2 id="backup-heading">Respaldos</h2>
+      <h2 id="backup-heading">{t('backupsettings.backups')}</h2>
       <p className="settings-note">{configuration?.directory
-        ? `Copia diaria con MyDesk abierto · ${configuration.directory}`
-        : 'Elegí una carpeta externa para activar la copia diaria.'}</p>
-      {configuration?.autoError && <p className="access-error" role="alert">{configuration.autoError}</p>}
+        ? t('backupsettings.daily_backup_while_mydesk_is_open_v1', { v1: configuration.directory })
+        : t('backupsettings.choose_an_external_folder_to_enable_daily_backups')}</p>
+      {configuration?.autoError && <p className="access-error" role="alert">{display(responseMessage(configuration, 'autoError'))}</p>}
       {feedback && <p className={feedback.ok ? 'settings-success' : 'access-error'}
-        role={feedback.ok ? 'status' : 'alert'}>{feedback.message}</p>}
+        role={feedback.ok ? 'status' : 'alert'}>{display(responseMessage(feedback))}</p>}
       <div className="settings-actions">
-        <button type="button" className="inventory-secondary" disabled={busy} onClick={() => act('setBackupDirectory')}>Elegir carpeta</button>
-        <button type="button" className="inventory-secondary" disabled={busy} onClick={() => act('restoreBackup')}>Restaurar respaldo</button>
-        <button type="button" className="primary-button" disabled={busy} onClick={() => act('createBackup')}>Crear respaldo</button>
+        <button type="button" className="inventory-secondary" disabled={busy} onClick={() => act('setBackupDirectory')}>{t('backupsettings.choose_folder')}</button>
+        <button type="button" className="inventory-secondary" disabled={busy} onClick={() => act('restoreBackup')}>{t('backups.restore_backup')}</button>
+        <button type="button" className="primary-button" disabled={busy} onClick={() => act('createBackup')}>{t('backupsettings.create_backup')}</button>
       </div>
     </section>
   )
